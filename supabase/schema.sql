@@ -1,0 +1,420 @@
+-- Hallow Coordinator: database, access rules and photo storage.
+-- Run this whole file once in Supabase: Dashboard > SQL Editor > New query > paste > Run. Safe to run again.
+--
+-- Who sees what
+--   Only approved neighbors can read anything. People who sign in with an invite wait as 'pending' until
+--   the owner or an admin approves them; until then they see nothing but their own name.
+--   Invites can expire, have a use limit, and be cancelled.
+--   Exact street addresses live in their own table that only the home's neighbor and admins can read.
+--   Every change and delete is written to a change log that admins can read and undo.
+--   The owner is the only chat moderator and the only one who can remove a neighbor.
+--   Each neighbor edits their own home, past years and photos. Anyone in the neighborhood can chat, add links and sign up.
+--   owner (first person to sign in) and admins can tidy up: remove homes, messages, sign-ups and neighbors.
+--   Emails stay in Supabase's own auth table; neighbors never see each other's email.
+--   "Just my area" homes store only a blurred circle. The exact spot is never sent to the database.
+
+create extension if not exists pgcrypto;
+
+create table if not exists members (
+  id         uuid primary key references auth.users on delete cascade,
+  name       text not null default '',
+  role       text not null default 'pending' check (role in ('owner','admin','neighbor','pending')),
+  agreed_at  timestamptz,          -- when they agreed to the rules
+  note       text,                 -- what a pending neighbor tells the admins ("I'm at the corner of Lester and Colfax")
+  created_at timestamptz not null default now(),
+  last_seen  timestamptz
+);
+alter table members add column if not exists agreed_at timestamptz;
+create table if not exists invites (
+  code       text primary key,
+  created_by uuid references members(id) on delete set null,
+  note       text,
+  uses       int not null default 0,
+  max_uses   int,
+  expires_at timestamptz,
+  active     boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create table if not exists homes (
+  id         uuid primary key default gen_random_uuid(),
+  member_id  uuid unique references members(id) on delete cascade,
+  name       text not null check (length(name) between 1 and 60),
+  mode       text not null default 'exact' check (mode in ('exact','area')),
+  lat        double precision,
+  lon        double precision,
+  radius_m   real,                 -- only for mode 'area'
+  houses     int,                  -- how many houses the area covers
+  status     text not null default 'maybe' check (status in ('yes','maybe','no')),
+  theme      text,
+  about      text,
+  features   text[] not null default '{}',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table homes drop column if exists address;
+-- Street address, kept apart so only the home's own neighbor and admins can read it.
+create table if not exists home_addresses (
+  home_id    uuid primary key references homes on delete cascade,
+  address    text not null
+);
+create table if not exists seasons (
+  id         uuid primary key default gen_random_uuid(),
+  home_id    uuid not null references homes on delete cascade,
+  year       int not null check (year between 1990 and 2100),
+  intensity  text check (intensity in ('light','medium','heavy')),
+  rained     boolean not null default false,
+  tot_count  int check (tot_count >= 0),
+  features   text[] not null default '{}',
+  notes      text,
+  created_at timestamptz not null default now(),
+  unique (home_id, year)
+);
+create table if not exists photos (
+  id         uuid primary key default gen_random_uuid(),
+  home_id    uuid not null references homes on delete cascade,
+  year       int,
+  path       text not null,        -- file in the private 'photos' storage bucket
+  caption    text,
+  created_at timestamptz not null default now()
+);
+create table if not exists links (
+  id         uuid primary key default gen_random_uuid(),
+  a          uuid not null references homes on delete cascade,
+  b          uuid not null references homes on delete cascade,
+  type       text not null check (type in ('team','party','gear','theme','inspired')),
+  note       text,
+  created_by uuid references members(id) on delete set null default auth.uid(),
+  created_at timestamptz not null default now(),
+  check (a <> b)
+);
+create table if not exists channels (
+  id    text primary key,
+  name  text not null,
+  about text,
+  sort  int not null default 0
+);
+insert into channels (id, name, about, sort) values
+  ('general',   'general-chatter',    'Anything Halloween in the neighborhood', 1),
+  ('lessons',   'lessons-learned',    'What worked and what didn''t last year',  2),
+  ('next-year', 'next-year-planning', 'Plans for next Halloween',               3)  -- the app shows this as "2027-planning" (the coming year)
+on conflict (id) do nothing;
+create table if not exists messages (
+  id         uuid primary key default gen_random_uuid(),
+  channel    text references channels on delete cascade,
+  home_id    uuid references homes on delete cascade,
+  author     uuid references members(id) on delete set null default auth.uid(),
+  body       text not null check (length(body) between 1 and 4000),
+  created_at timestamptz not null default now(),
+  check ((channel is null) <> (home_id is null))
+);
+create index if not exists messages_at on messages (created_at desc);
+-- Threads, @mentions and GIFs (added Dec 2026). Safe to re-run.
+alter table messages add column if not exists parent_id uuid references messages on delete cascade;
+alter table messages add column if not exists mentions uuid[] not null default '{}';
+alter table messages add column if not exists gif_url text;
+alter table messages drop constraint if exists messages_body_check;
+alter table messages drop constraint if exists messages_body_len;
+alter table messages add constraint messages_body_len check (length(body) <= 4000 and (length(body) >= 1 or gif_url is not null));
+alter table messages drop constraint if exists messages_gif_ok;
+-- Only family-friendly GIPHY links or the app's built-in stickers. No other image hosts.
+alter table messages add constraint messages_gif_ok check (gif_url is null or gif_url ~ '^(https://media[0-9]*\.giphy\.com/media/[A-Za-z0-9/_.-]+|sticker:[a-z]+)$');
+alter table messages drop constraint if exists messages_mentions_cap;
+alter table messages add constraint messages_mentions_cap check (cardinality(mentions) <= 30);
+create index if not exists messages_parent on messages (parent_id);
+alter table members add column if not exists seen_at timestamptz;
+
+-- A reply lives in the same place as the message it answers, and replies don't nest.
+create or replace function check_reply() returns trigger
+language plpgsql set search_path = public as $$
+declare p messages;
+begin
+  if new.parent_id is null then return new; end if;
+  select * into p from messages where id = new.parent_id;
+  if p.id is null then raise exception 'That message is gone'; end if;
+  if p.parent_id is not null then raise exception 'Reply to the first message of the thread'; end if;
+  if p.channel is distinct from new.channel or p.home_id is distinct from new.home_id then
+    raise exception 'A reply must be in the same channel as its thread';
+  end if;
+  return new;
+end $$;
+drop trigger if exists check_reply on messages;
+create trigger check_reply before insert or update on messages for each row execute function check_reply();
+create table if not exists events (
+  id         uuid primary key default gen_random_uuid(),
+  title      text not null check (length(title) between 1 and 100),
+  starts_at  timestamptz,
+  place      text,
+  details    text,
+  home_id    uuid references homes on delete set null,
+  slots      jsonb not null default '[]'::jsonb,   -- [{label, need}]
+  created_by uuid references members(id) on delete set null default auth.uid(),
+  created_at timestamptz not null default now()
+);
+create table if not exists signups (
+  id         uuid primary key default gen_random_uuid(),
+  event_id   uuid not null references events on delete cascade,
+  slot       text not null,
+  member_id  uuid not null references members(id) on delete cascade default auth.uid(),
+  note       text,
+  created_at timestamptz not null default now(),
+  unique (event_id, slot, member_id)
+);
+
+-- ---------- helpers ----------
+create or replace function is_member() returns boolean
+language sql stable security definer set search_path = public as
+$$ select exists (select 1 from members where id = auth.uid() and role <> 'pending') $$;
+create or replace function is_admin() returns boolean
+language sql stable security definer set search_path = public as
+$$ select exists (select 1 from members where id = auth.uid() and role in ('owner','admin')) $$;
+create or replace function is_owner() returns boolean
+language sql stable security definer set search_path = public as
+$$ select exists (select 1 from members where id = auth.uid() and role = 'owner') $$;
+create or replace function owns_home(h uuid) returns boolean
+language sql stable security definer set search_path = public as
+$$ select exists (select 1 from homes where id = h and member_id = auth.uid()) $$;
+
+-- The first person to sign in to a fresh database becomes the owner.
+create or replace function claim_owner() returns text
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then return null; end if;
+  if exists (select 1 from members where id = auth.uid()) then
+    return (select role from members where id = auth.uid());
+  end if;
+  if not exists (select 1 from members) then
+    insert into members (id, role) values (auth.uid(), 'owner');
+    return 'owner';
+  end if;
+  return null;
+end $$;
+
+-- Join with an invite code from a link or QR code. New people wait as 'pending' until approved.
+create or replace function join_neighborhood(code text) returns text
+language plpgsql security definer set search_path = public as $$
+declare inv invites;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if exists (select 1 from members where id = auth.uid()) then return 'already'; end if;
+  select * into inv from invites i where i.code = upper(trim(join_neighborhood.code)) and i.active for update;
+  if not found then raise exception 'That invite code is not valid'; end if;
+  if inv.expires_at is not null and inv.expires_at < now() then raise exception 'That invite has expired'; end if;
+  if inv.max_uses is not null and inv.uses >= inv.max_uses then raise exception 'That invite has been used up'; end if;
+  insert into members (id, role) values (auth.uid(), 'pending');
+  update invites set uses = uses + 1 where invites.code = inv.code;
+  return 'pending';
+end $$;
+
+-- Make an invite. days: how long it works (null = no end). max_uses: how many people can join with it (null = no limit).
+drop function if exists create_invite(text);
+create or replace function create_invite(note text default null, days int default 14, max_uses int default null) returns text
+language plpgsql security definer set search_path = public as $$
+declare c text;
+begin
+  if not is_member() then raise exception 'Only neighbors can invite'; end if;
+  if (select count(*) from invites i where i.created_by = auth.uid() and i.created_at > now() - interval '1 day') >= 20 then
+    raise exception 'That is a lot of invites for one day. Try again tomorrow.';
+  end if;
+  c := upper(substr(encode(gen_random_bytes(9), 'base64'), 1, 10));
+  c := translate(c, '+/=O0I1L', 'XYZPQRST');
+  insert into invites (code, created_by, note, expires_at, max_uses)
+  values (c, auth.uid(), note, case when days is null then null else now() + make_interval(days => days) end, max_uses);
+  return c;
+end $$;
+
+-- Roles: the owner can change anyone's role. Admins can only approve a pending neighbor.
+create or replace function guard_member() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare me text := (select role from members where id = auth.uid());
+begin
+  if new.role is distinct from old.role then
+    if old.role = 'owner' then raise exception 'The owner stays owner'; end if;
+    if new.role = 'owner' then raise exception 'There is only one owner'; end if;
+    if me = 'owner' then return new; end if;
+    if me = 'admin' and old.role = 'pending' and new.role = 'neighbor' then return new; end if;
+    raise exception 'Only the owner can change roles';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_member on members;
+create trigger guard_member before update on members for each row execute function guard_member();
+
+-- "Delete my data": removes your home, years, photos' records, sign-ups, messages, links you made, and your sign-in.
+-- (The app removes your photo files from storage first.)
+create or replace function delete_me() returns void
+language plpgsql security definer set search_path = public, auth as $$
+begin
+  if auth.uid() is null then return; end if;
+  if (select role from members where id = auth.uid()) = 'owner' and (select count(*) from members) > 1 then
+    raise exception 'Make someone else owner first (ask Claude or change it in the database), then delete your data.';
+  end if;
+  delete from messages where author = auth.uid();
+  delete from links where created_by = auth.uid();
+  delete from members where id = auth.uid();          -- cascades to homes, addresses, years, photos, sign-ups
+  delete from auth.users where id = auth.uid();
+end $$;
+
+-- ---------- word filter: curse words and slurs are masked as they're saved (f***), whatever app sends them ----------
+create or replace function mask_words(t text) returns text
+language plpgsql immutable as $f$
+declare m text[]; w text;
+begin
+  if t is null then return t; end if;
+  for m in select regexp_matches(t, '(^|[^a-z0-9])((m[o0][t7]h[e3]rf[u*v]ck[e3]r|d[o0][u*v]ch[e3]b[a@4][g9]|b[u*v]ll[s$5]h[i1!][t7]|d[i1!]ckh[e3][a@4]d|[a@4][s$5][s$5]h[o0]l[e3]|b[a@4][s$5][t7][a@4]rd|j[a@4]ck[a@4][s$5][s$5]|d[u*v]mb[a@4][s$5][s$5]|w[e3][t7]b[a@4]ck|d[o0][u*v]ch[e3]|w[a@4]nk[e3]r|f[a@4][g9][g9][o0][t7]|n[i1!][g9][g9][e3]r|r[e3][t7][a@4]rd|[t7]r[a@4]nny|b[e3][a@4]n[e3]r|b[i1!][t7]ch|p[u*v][s$5][s$5]y|wh[o0]r[e3]|pr[i1!]ck|n[i1!][g9][g9][a@4]|ch[i1!]nk|f[u*v]ck|[s$5]h[i1!][t7]|c[u*v]n[t7]|c[o0]ck|[s$5]l[u*v][t7]|[t7]w[a@4][t7]|p[i1!][s$5][s$5]|k[i1!]k[e3]|[g9][o0][o0]k|dyk[e3]|f[a@4][g9])(s|es|ed|ing|in|er|ers|y|ty)?)(?![a-z0-9])', 'gi') loop
+    w := m[2];
+    t := replace(t, w, left(w, 1) || repeat('*', length(w) - 1));
+  end loop;
+  return t;
+end $f$;
+create or replace function mask_message() returns trigger language plpgsql as $$
+begin new.body := mask_words(new.body); return new; end $$;
+drop trigger if exists mask_message on messages;
+create trigger mask_message before insert or update on messages for each row execute function mask_message();
+
+-- ---------- channel requests: neighbors ask, admins create. Every channel is public to all neighbors; there are no private channels or DMs. ----------
+create table if not exists channel_requests (
+  id           uuid primary key default gen_random_uuid(),
+  name         text not null check (length(name) between 2 and 40),
+  about        text,
+  requested_by uuid references members(id) on delete cascade default auth.uid(),
+  status       text not null default 'pending' check (status in ('pending','approved','declined')),
+  created_at   timestamptz not null default now()
+);
+create or replace function mask_request() returns trigger language plpgsql as $$
+begin new.name := mask_words(new.name); new.about := mask_words(new.about); return new; end $$;
+drop trigger if exists mask_request on channel_requests;
+create trigger mask_request before insert or update on channel_requests for each row execute function mask_request();
+
+-- ---------- change log ----------
+create table if not exists audit (
+  id        bigserial primary key,
+  tbl       text not null,
+  row_id    text,
+  op        text not null,          -- INSERT, UPDATE, DELETE
+  old_row   jsonb,
+  new_row   jsonb,
+  by_member uuid default auth.uid(),
+  at        timestamptz not null default now()
+);
+create index if not exists audit_at on audit (at desc);
+create or replace function log_change() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'UPDATE' and (to_jsonb(new) - 'last_seen' - 'seen_at') = (to_jsonb(old) - 'last_seen' - 'seen_at') then return null; end if;
+  insert into audit (tbl, row_id, op, old_row, new_row)
+  values (tg_table_name,
+          coalesce(to_jsonb(new) ->> 'id', to_jsonb(old) ->> 'id', to_jsonb(new) ->> 'home_id', to_jsonb(old) ->> 'home_id', to_jsonb(new) ->> 'code', to_jsonb(old) ->> 'code'),
+          tg_op,
+          case when tg_op <> 'INSERT' then to_jsonb(old) end,
+          case when tg_op <> 'DELETE' then to_jsonb(new) end);
+  return null;
+end $$;
+do $$
+declare t text;
+begin
+  foreach t in array array['members','homes','home_addresses','seasons','photos','links','messages','events','signups','invites','channels','channel_requests'] loop
+    execute format('drop trigger if exists log_change on %I', t);
+    execute format('create trigger log_change after insert or update or delete on %I for each row execute function log_change()', t);
+  end loop;
+end $$;
+-- Admins can undo one change: a delete puts the row back, an update restores the old values, an insert is removed.
+create or replace function undo_change(change_id bigint) returns void
+language plpgsql security definer set search_path = public as $$
+declare a audit; cols text; pk text;
+begin
+  if not is_admin() then raise exception 'Only admins can undo'; end if;
+  select * into a from audit where id = change_id;
+  if not found then raise exception 'No such change'; end if;
+  pk := case when a.tbl = 'home_addresses' then 'home_id' when a.tbl = 'invites' then 'code' else 'id' end;
+  if a.op = 'INSERT' then
+    execute format('delete from %I where %I::text = $1', a.tbl, pk) using a.row_id;
+  elsif a.op = 'DELETE' then
+    execute format('insert into %I select * from jsonb_populate_record(null::%I, $1) on conflict do nothing', a.tbl, a.tbl) using a.old_row;
+  else
+    select string_agg(format('%I = r.%I', column_name, column_name), ', ') into cols
+      from information_schema.columns where table_schema = 'public' and table_name = a.tbl and column_name <> pk;
+    execute format('update %I t set %s from jsonb_populate_record(null::%I, $1) r where t.%I::text = $2', a.tbl, cols, a.tbl, pk) using a.old_row, a.row_id;
+  end if;
+end $$;
+
+-- ---------- access rules ----------
+alter table members  enable row level security;
+alter table home_addresses enable row level security;
+alter table audit    enable row level security;
+alter table invites  enable row level security;
+alter table homes    enable row level security;
+alter table seasons  enable row level security;
+alter table photos   enable row level security;
+alter table links    enable row level security;
+alter table channels enable row level security;
+alter table channel_requests enable row level security;
+alter table messages enable row level security;
+alter table events   enable row level security;
+alter table signups  enable row level security;
+
+drop policy if exists r on members;  create policy r on members for select using (is_member() or id = auth.uid());
+drop policy if exists u on members;  create policy u on members for update using (id = auth.uid() or is_admin()) with check (id = auth.uid() or is_admin());
+-- Only the owner removes neighbors. Admins can only decline people still waiting for approval.
+drop policy if exists d on members;  create policy d on members for delete using (role <> 'owner' and (is_owner() or (is_admin() and role = 'pending')));
+
+drop policy if exists r on invites;  create policy r on invites for select using (created_by = auth.uid() or is_admin());
+drop policy if exists u on invites;  create policy u on invites for update using (created_by = auth.uid() or is_admin());
+
+drop policy if exists r on homes;    create policy r on homes for select using (is_member());
+drop policy if exists i on homes;    create policy i on homes for insert with check (member_id = auth.uid() and is_member());
+drop policy if exists u on homes;    create policy u on homes for update using (member_id = auth.uid() or is_admin()) with check (member_id = auth.uid() or is_admin());
+drop policy if exists d on homes;    create policy d on homes for delete using (member_id = auth.uid() or is_admin());
+
+drop policy if exists r on home_addresses; create policy r on home_addresses for select using (owns_home(home_id) or is_admin());
+drop policy if exists w on home_addresses; create policy w on home_addresses for all using (owns_home(home_id) or is_admin()) with check (owns_home(home_id) and is_member());
+drop policy if exists r on audit;    create policy r on audit for select using (is_admin());
+drop policy if exists r on seasons;  create policy r on seasons for select using (is_member());
+drop policy if exists w on seasons;  create policy w on seasons for all using (owns_home(home_id) or is_admin()) with check (owns_home(home_id) or is_admin());
+
+drop policy if exists r on photos;   create policy r on photos for select using (is_member());
+drop policy if exists w on photos;   create policy w on photos for all using (owns_home(home_id) or is_admin()) with check (owns_home(home_id));
+
+drop policy if exists r on links;    create policy r on links for select using (is_member());
+drop policy if exists i on links;    create policy i on links for insert with check (is_member() and created_by = auth.uid());
+drop policy if exists d on links;    create policy d on links for delete using (created_by = auth.uid() or is_admin());
+
+drop policy if exists r on channels; create policy r on channels for select using (is_member());
+drop policy if exists w on channels; create policy w on channels for all using (is_admin()) with check (is_admin());
+
+drop policy if exists r on channel_requests; create policy r on channel_requests for select using (requested_by = auth.uid() or is_admin());
+drop policy if exists i on channel_requests; create policy i on channel_requests for insert with check (is_member() and requested_by = auth.uid() and status = 'pending');
+drop policy if exists u on channel_requests; create policy u on channel_requests for update using (is_admin());
+drop policy if exists r on messages; create policy r on messages for select using (is_member());
+drop policy if exists i on messages; create policy i on messages for insert with check (is_member() and author = auth.uid());
+-- The owner is the only chat moderator: people delete their own messages, the owner can delete any.
+drop policy if exists d on messages; create policy d on messages for delete using (author = auth.uid() or is_owner());
+
+drop policy if exists r on events;   create policy r on events for select using (is_member());
+drop policy if exists i on events;   create policy i on events for insert with check (is_member() and created_by = auth.uid());
+drop policy if exists u on events;   create policy u on events for update using (created_by = auth.uid() or is_admin());
+drop policy if exists d on events;   create policy d on events for delete using (created_by = auth.uid() or is_admin());
+
+drop policy if exists r on signups;  create policy r on signups for select using (is_member());
+drop policy if exists i on signups;  create policy i on signups for insert with check (is_member() and member_id = auth.uid());
+drop policy if exists d on signups;  create policy d on signups for delete using (member_id = auth.uid() or is_admin());
+
+-- ---------- photo storage (private bucket; the app shows photos through short-lived signed links) ----------
+insert into storage.buckets (id, name, public) values ('photos', 'photos', false) on conflict (id) do nothing;
+drop policy if exists hallow_photos_read   on storage.objects;
+drop policy if exists hallow_photos_insert on storage.objects;
+drop policy if exists hallow_photos_delete on storage.objects;
+create policy hallow_photos_read   on storage.objects for select using (bucket_id = 'photos' and is_member());
+create policy hallow_photos_insert on storage.objects for insert with check (bucket_id = 'photos' and is_member() and (storage.foldername(name))[1] = auth.uid()::text);
+create policy hallow_photos_delete on storage.objects for delete using (bucket_id = 'photos' and ((storage.foldername(name))[1] = auth.uid()::text or is_admin()));
+
+-- ---------- live updates (chat, map and sign-ups update without refreshing) ----------
+do $$
+declare t text;
+begin
+  foreach t in array array['members','homes','seasons','photos','links','messages','events','signups','channels','channel_requests'] loop
+    begin
+      execute format('alter publication supabase_realtime add table %I', t);
+    exception when duplicate_object then null;
+    end;
+  end loop;
+end $$;

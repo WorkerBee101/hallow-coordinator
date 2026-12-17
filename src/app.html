@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hallow Coordinator</title>
+<meta name="claude:search" content="A neighborhood Halloween planning web app. Neighbors put their house or a blurred area on a street map, say whether they are decorating, log past years with turnout, rain and trick-or-treater counts, share photos, and chat in planning channels. A link chart shows which homes are teaming up or share features, and a sign-up board organizes block parties. Dark night palette with pumpkin orange.">
+<!--__HEAD__-->
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Creepster&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" integrity="sha512-Zcn6bjR/8RZbLEpLIeOwNtzREBAJnUKESxces60Mpoj+2okopSAcSUIUOseddDm0cxnGQzxIR7vJgsLZbdLE3w==" crossorigin="anonymous" referrerpolicy="no-referrer">
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<div id="authBox" hidden></div>
+<div id="app" hidden style="display:contents">
+<header><div class="brand">Hallow Coordinator</div><div class="hood"><b id="hoodName"></b>Neighborhood Halloween</div><span class="sp"></span>
+<span class="pill" id="demoTag" hidden style="background:#2c1d14;color:var(--pump2)">Demo</span>
+<div class="count"><b><span id="cntDays"></span> days</b> <span class="lg">to Halloween <span id="cntYear"></span></span></div></header>
+<nav><button data-v="map" class="on">Map</button><button data-v="homes">Homes</button><button data-v="links">Links</button><button data-v="chat">Chat</button><button data-v="events">Sign-ups</button><span class="sp"></span><button id="navRules">Rules</button><button id="navInvite" class="sharebtn">Share</button><button id="navBell" class="bell" aria-label="Notifications">🔔<span class="cnt"></span></button><button id="navMe">You</button></nav>
+<main>
+ <section class="view on" id="vMap"><div id="map"></div>
+  <div class="mapbar"><div class="seg" id="mStatus"><button data-v="all" class="on">Everyone</button><button data-v="yes">Decorating</button><button data-v="maybe">Maybe</button></div><select id="mFeat" aria-label="Filter by feature"></select><button class="b sm" id="mTiles" hidden style="background:var(--panel)">Street tiles</button></div>
+  <div id="banner" class="banner" hidden><span style="flex:1">Put your house on the map, or just your general area.</span><button class="b sm" id="bannerGo">Add my home</button></div>
+  <div class="mapstats" id="mStats"></div></section>
+ <section class="view" id="vHomes"></section>
+ <section class="view" id="vLinks"></section>
+ <section class="view" id="vChat"></section>
+ <section class="view" id="vEvents"></section>
+</main>
+</div>
+<aside id="sheet" aria-label="Details"><div class="sh-h"><h2 id="shTitle"></h2><button class="x" id="shClose" aria-label="Close">×</button></div><div class="sh-b" id="shBody"></div></aside>
+<div id="modal"><div class="box"></div></div>
+<div id="toast" role="status"></div>
+<div id="flyer" hidden></div>
+<datalist id="addrList"></datalist>
+<script type="application/json" id="geo">__GEO__</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha512-BwHfrr4c9kmRkLw6iXFdzcdWV/PGkVgiIyIWLLlTSXzWQzxuSg4DiQUCpauz/EWjgk5TYQqX/kvn9pG1NpYfqg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js" integrity="sha512-vc58qvvBdrDR4etbxMdlTt4GBQk1qjvyORR2nrsPsFPyrs+/u5c3+1Ct6upOgdZoIl7eq6k3a1UPDSNAQi/32A==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.js" integrity="sha512-6WOG76AXc8rlgtGYLGhDg7lIzZG2Cc+VrSamvgpeBYgxauGuoMua6uKll4OsZ0JvVSt12lRX/9uCmXzkt3/wfg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script>
+{
+/*__JS__*/
+}
+</script>
+</body>
+</html>
