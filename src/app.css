@@ -29,7 +29,7 @@ main{flex:1;position:relative;overflow:hidden}
 .b.ghost{background:none}
 .b:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:2px solid var(--pump2);outline-offset:2px}
-input[type=text],input[type=email],input[type=number],input[type=datetime-local],input:not([type]),select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px;width:100%;min-height:44px}
+input[type=text],input[type=email],input[type=tel],input[type=number],input[type=datetime-local],input:not([type]),select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px;width:100%;min-height:44px}
 textarea{resize:vertical;min-height:80px}
 label.f{display:block;margin:12px 0}
 label.f>span{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}

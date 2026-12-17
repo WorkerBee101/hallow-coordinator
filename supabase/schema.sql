@@ -57,6 +57,12 @@ create table if not exists home_addresses (
   home_id    uuid primary key references homes on delete cascade,
   address    text not null
 );
+-- Optional phone number. Requested, never required. Only the person, the organizer and admins can see it.
+create table if not exists member_contacts (
+  member_id  uuid primary key references members on delete cascade default auth.uid(),
+  phone      text check (phone is null or length(phone) <= 30),
+  updated_at timestamptz not null default now()
+);
 create table if not exists seasons (
   id         uuid primary key default gen_random_uuid(),
   home_id    uuid not null references homes on delete cascade,
@@ -175,6 +181,11 @@ language sql stable security definer set search_path = public as
 $$ select exists (select 1 from homes where id = h and member_id = auth.uid()) $$;
 
 -- The first person to sign in to a fresh database becomes the owner.
+-- Nickname-only accounts use Supabase "anonymous" sign-in: no email or phone needed.
+-- They still need an invite and approval like everyone else.
+create or replace function is_anon() returns boolean language sql stable as $$
+  select coalesce((nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'is_anonymous')::boolean, false)
+$$;
 create or replace function claim_owner() returns text
 language plpgsql security definer set search_path = public as $$
 begin
@@ -182,6 +193,7 @@ begin
   if exists (select 1 from members where id = auth.uid()) then
     return (select role from members where id = auth.uid());
   end if;
+  if is_anon() then return null; end if;   -- a nickname-only account can never become the owner
   if not exists (select 1 from members) then
     insert into members (id, role) values (auth.uid(), 'owner');
     return 'owner';
@@ -340,6 +352,7 @@ end $$;
 -- ---------- access rules ----------
 alter table members  enable row level security;
 alter table home_addresses enable row level security;
+alter table member_contacts enable row level security;
 alter table audit    enable row level security;
 alter table invites  enable row level security;
 alter table homes    enable row level security;
@@ -367,6 +380,10 @@ drop policy if exists d on homes;    create policy d on homes for delete using (
 
 drop policy if exists r on home_addresses; create policy r on home_addresses for select using (owns_home(home_id) or is_admin());
 drop policy if exists w on home_addresses; create policy w on home_addresses for all using (owns_home(home_id) or is_admin()) with check (owns_home(home_id) and is_member());
+drop policy if exists r on member_contacts; create policy r on member_contacts for select using (member_id = auth.uid() or is_admin());
+drop policy if exists i on member_contacts; create policy i on member_contacts for insert with check (member_id = auth.uid());
+drop policy if exists u on member_contacts; create policy u on member_contacts for update using (member_id = auth.uid()) with check (member_id = auth.uid());
+drop policy if exists d on member_contacts; create policy d on member_contacts for delete using (member_id = auth.uid() or is_owner());
 drop policy if exists r on audit;    create policy r on audit for select using (is_admin());
 drop policy if exists r on seasons;  create policy r on seasons for select using (is_member());
 drop policy if exists w on seasons;  create policy w on seasons for all using (owns_home(home_id) or is_admin()) with check (owns_home(home_id) or is_admin());

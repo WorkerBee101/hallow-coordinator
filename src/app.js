@@ -94,27 +94,45 @@ async function bootLive(){
  const {data:{session}}=await SB.auth.getSession();
  SB.auth.onAuthStateChange((ev,s)=>{if(ev==='SIGNED_IN'&&s&&!ME)startLive(s,invite);if(ev==='SIGNED_OUT')location.replace(location.pathname);});
  if(session)return startLive(session,invite);
- authBox(`${invite?'<p style="font-size:18px">A neighbor invited you. Enter your email and we\'ll send a sign-in link and code.</p>':'<p>Sign in with your email. New here? Ask a neighbor for the invite link or QR code.</p>'}
+ authBox(`${invite?'<p style="font-size:18px">A neighbor invited you. Join with your email, or with just a nickname.</p>':'<p>Sign in with your email. New here? Ask a neighbor for the invite link or QR code.</p>'}
  <form id="aF"><label class="f"><span>Email</span><input id="aE" type="email" required autocomplete="email" placeholder="you@example.com"></label><button class="b p">Send sign-in link</button></form><p id="aMsg" class="muted"></p>
- <p class="demo-note">New neighbors are approved by an admin before they see anything. Neighbors see your name and what you share, never your email. You can delete your data any time.</p>
- <form id="cF" hidden><label class="f"><span>Or type the 6-digit code from the email</span><input id="cC" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></label><button class="b p">Sign in</button></form>`,()=>{
+ <form id="cF" hidden><label class="f"><span>Or type the 6-digit code from the email</span><input id="cC" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></label><button class="b p">Sign in</button></form>
+ ${invite?`<details class="tmore" id="nickBox"><summary>Join with just a nickname (no email)</summary>
+  <form id="nF"><label class="f"><span>Nickname neighbors will see</span><input id="nN" required maxlength="50" placeholder="Mr. Spooky"></label>
+  <label class="f"><span>Phone (optional, only the organizer and admins see it)</span><input id="nP" type="tel" maxlength="30" autocomplete="tel" placeholder="Leave blank if you like"></label>
+  <p class="small muted" style="margin:4px 0 10px">Your account is kept on this phone or computer only. If you clear your browser or switch devices, you'll need a new invite. You can add an email later in <b>You</b> to keep it safe.</p>
+  <button class="b p">Join with nickname</button></form></details>`:''}
+ <p class="demo-note">New neighbors are approved by an admin before they see anything. Email and phone are optional extras for you: neighbors see only your name or nickname and what you share. You can delete your data any time.</p>`,()=>{
   let email='';$('#aF').onsubmit=async e=>{e.preventDefault();email=$('#aE').value.trim().toLowerCase();$('#aMsg').textContent='Sending…';
    const {error}=await SB.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname}});
    $('#aMsg').textContent=error?'Could not send: '+error.message:'Check your email. Tap the link, or type the code below.';if(!error)$('#cF').hidden=false;};
-  $('#cF').onsubmit=async e=>{e.preventDefault();const {error}=await SB.auth.verifyOtp({email,token:$('#cC').value.trim(),type:'email'});if(error)$('#aMsg').textContent='That code did not work: '+error.message;};});}
+  $('#cF').onsubmit=async e=>{e.preventDefault();const {error}=await SB.auth.verifyOtp({email,token:$('#cC').value.trim(),type:'email'});if(error)$('#aMsg').textContent='That code did not work: '+error.message;};
+  $('#nF')&&($('#nF').onsubmit=async e=>{e.preventDefault();const nick=$('#nN').value.trim();if(!nick)return;
+   try{localStorage.setItem('hallow-nick',nick);localStorage.setItem('hallow-phone',$('#nP').value.trim());}catch(x){}
+   $('#aMsg').textContent='Joining…';const {error}=await SB.auth.signInAnonymously();if(error)$('#aMsg').textContent='Could not join: '+error.message;});});}
+let IS_ANON=false;
+const savePhone=async phone=>{phone=(phone||'').trim();if(!phone){await SB.from('member_contacts').delete().eq('member_id',ME?ME.id:(await SB.auth.getUser()).data.user.id);return;}
+ const {error}=await SB.from('member_contacts').upsert({member_id:(await SB.auth.getUser()).data.user.id,phone,updated_at:new Date().toISOString()});if(error)throw error;};
+async function myPhone(){const {data}=await SB.from('member_contacts').select('phone').maybeSingle();return data?data.phone||'':'';}
 let starting=false;
 async function startLive(session,invite){if(starting||ME)return;starting=true;
- const uidv=session.user.id;let {data:me}=await SB.from('members').select('*').eq('id',uidv).maybeSingle();
+ const uidv=session.user.id;IS_ANON=!!session.user.is_anonymous;let {data:me}=await SB.from('members').select('*').eq('id',uidv).maybeSingle();
  if(!me){const {data:role}=await SB.rpc('claim_owner');
   if(role!=='owner'){if(!invite){authBox('<p style="font-size:18px">You are signed in, but not part of the neighborhood yet. Open the invite link or scan the QR code a neighbor shared with you.</p><button class="b" id="so">Sign out</button>',()=>$('#so').onclick=()=>SB.auth.signOut());starting=false;return;}
    const {error}=await SB.rpc('join_neighborhood',{code:invite});if(error){authBox(`<p style="font-size:18px">That invite did not work: ${esc(error.message)}</p><p>Ask a neighbor for a fresh link.</p><button class="b" id="so">Sign out</button>`,()=>$('#so').onclick=()=>SB.auth.signOut());starting=false;return;}}
   ({data:me}=await SB.from('members').select('*').eq('id',uidv).maybeSingle());}
  try{localStorage.removeItem('hallow-invite');}catch(e){}
+ {let nick='',ph='';try{nick=localStorage.getItem('hallow-nick')||'';ph=localStorage.getItem('hallow-phone')||'';}catch(e){}
+  if(nick&&!me.name){await SB.from('members').update({name:nick}).eq('id',uidv);me.name=nick;}
+  if(ph){try{await savePhone(ph);}catch(e){console.error(e);}}
+  try{localStorage.removeItem('hallow-nick');localStorage.removeItem('hallow-phone');}catch(e){}}
  if(me.role==='pending'){authBox(`<p style="font-size:18px">You're on the list. An admin will approve you soon, then you'll see the map, homes and chat.</p>
   <label class="f"><span>Your name</span><input id="pN" value="${esc(me.name||'')}" maxlength="50"></label>
   <label class="f"><span>Help the admins place you (street, or who invited you)</span><input id="pT" value="${esc(me.note||'')}" maxlength="120" placeholder="Corner of Lester and Colfax, invited by Dana"></label>
+  <label class="f"><span>Phone (optional, only the organizer and admins see it)</span><input id="pP" type="tel" maxlength="30" autocomplete="tel"></label>
   <button class="b p" id="pS">Save</button> <button class="b" id="pR">Check again</button> <button class="b ghost" id="so">Sign out</button><p id="pM" class="muted"></p>`,()=>{
-  $('#pS').onclick=async()=>{const {error}=await SB.from('members').update({name:$('#pN').value.trim(),note:$('#pT').value.trim()}).eq('id',me.id);$('#pM').textContent=error?'Did not save: '+error.message:'Saved. Thanks!';};
+  myPhone().then(p=>{$('#pP').value=p;});
+  $('#pS').onclick=async()=>{const {error}=await SB.from('members').update({name:$('#pN').value.trim(),note:$('#pT').value.trim()}).eq('id',me.id);let e2=null;try{await savePhone($('#pP').value);}catch(x){e2=x;}const er=error||e2;$('#pM').textContent=er?'Did not save: '+er.message:'Saved. Thanks!';};
   $('#pR').onclick=()=>location.reload();$('#so').onclick=()=>SB.auth.signOut();});starting=false;return;}
  ME=me;history.replaceState(null,'',location.pathname+location.hash);
  await Promise.all(TABLES.map(async t=>{let qq=SB.from(t).select('*');if(t==='messages')qq=qq.order('created_at',{ascending:false}).limit(2000);const {data,error}=await qq;if(error)console.error(t,error);D[t]=data||[];}));

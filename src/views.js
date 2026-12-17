@@ -221,6 +221,8 @@ function navBadge(){const n=isAdmin()?pending().length:0;$('#navMe').textContent
 function meBox(){if(!ME)return;const h=myHome();
  const mem=D.members.filter(m=>m.role!=='pending').sort((a,b)=>a.name.localeCompare(b.name));
  sheet('You',`${approvalsHtml()}<label class="f"><span>Your name (shown in chat)</span><input id="meN" value="${esc(ME.name)}" maxlength="50"></label><button class="b" id="meSave">Save name</button>
+ ${LIVE?`<label class="f" style="margin-top:14px"><span>Phone (optional, only the organizer and admins see it)</span><input id="meP" type="tel" maxlength="30" autocomplete="tel"></label><button class="b" id="mePS">Save phone</button>`:''}
+ ${LIVE&&IS_ANON?`<div class="card" style="margin-top:16px;border-color:var(--pump)"><h3 style="font-size:18px">Keep your account safe</h3><p class="small" style="margin:6px 0">You joined with a nickname, so your account lives only on this device. Add an email and you can sign in anywhere. Neighbors still only see your nickname.</p><label class="f"><span>Email</span><input id="meE" type="email" autocomplete="email"></label><button class="b p" id="meES">Add email</button><p class="small muted" id="meEM"></p></div>`:''}
  <p style="margin-top:20px">${h?`Your home: <b>${esc(h.name)}</b> <button class="b sm" id="meHome">Edit</button>`:`<button class="b p" id="meHome">Add your home</button>`}</p>
  <p><button class="b" id="meInv">Invite settings</button> ${isAdmin()?'<button class="b" id="meLog">Change log</button>':''} ${LIVE?'<button class="b ghost" id="meOut">Sign out</button>':'<button class="b ghost" id="meReset">Reset demo</button>'}</p>
  <div class="card" style="margin-top:16px"><h3 style="font-size:18px">Your privacy</h3>
@@ -230,6 +232,8 @@ function meBox(){if(!ME)return;const h=myHome();
  ${ME.role==='owner'&&m.id!==ME.id?`<select data-role="${esc(m.id)}" style="width:auto;min-height:34px;padding:4px"><option ${m.role==='neighbor'?'selected':''}>neighbor</option><option ${m.role==='admin'?'selected':''}>admin</option></select>`:''}${isMod()&&m.id!==ME.id?`<button class="b sm ghost" data-mrm="${esc(m.id)}">Remove</button>`:''}</div>`).join('')}`,el=>{
   wireApprovals(el,meBox);
   $('#meSave').onclick=()=>{const n=$('#meN').value.trim();if(!n)return;Store.upd('members',ME.id,{name:n}).then(r=>{ME.name=r.name;toast('Saved');},fail);};
+  if($('#meP')){myPhone().then(p=>{if($('#meP'))$('#meP').value=p;});$('#mePS').onclick=()=>savePhone($('#meP').value).then(()=>toast('Saved'),fail);}
+  if($('#meES'))$('#meES').onclick=async()=>{const em=$('#meE').value.trim();if(!em)return;const {error}=await SB.auth.updateUser({email:em},{emailRedirectTo:location.origin+location.pathname});$('#meEM').textContent=error?'Could not add: '+error.message:'Check that inbox and tap the link to confirm. Then your account is saved.';};
   $('#meHome').onclick=()=>editHome();$('#meInv').onclick=inviteBox;$('#meLog')&&($('#meLog').onclick=changeLog);
   $('#meOut')&&($('#meOut').onclick=()=>SB.auth.signOut());
   $('#meReset')&&($('#meReset').onclick=async()=>{if(await confirmBox('Reset the demo back to the sample neighbors?')){try{localStorage.removeItem(DEMO_KEY);}catch(e){}location.reload();}});
@@ -247,7 +251,7 @@ function ownerName(){const o=D.members.find(m=>m.role==='owner');if(o&&ME&&o.id=
 function termsHtml(){const org=esc(ownerName()),hood=esc(HOOD_NAME);return `
 <p class="muted small" style="margin-top:0">${hood} Halloween is a private, volunteer-run space for neighbors. By using it you agree to these rules.</p>
 <h3>Your information</h3>
-<p>We take reasonable steps to protect what you share: only approved neighbors can see anything, your email is never shown, your street number is visible only to you and the admins, and photos are kept private. No website can promise perfect security, so <b>please don't post private information</b>: phone numbers, when you'll be away, alarm or door codes, children's full names or schools, or anything you wouldn't want a stranger to see. You can delete your data any time from You &gt; Delete my data.</p>
+<p>We take reasonable steps to protect what you share: only approved neighbors can see anything, you can join with just a nickname, your email and phone (both optional) are never shown to neighbors, your street number is visible only to you and the admins, and photos are kept private. No website can promise perfect security, so <b>please don't post private information</b>: phone numbers, when you'll be away, alarm or door codes, children's full names or schools, or anything you wouldn't want a stranger to see. You can delete your data any time from You &gt; Delete my data.</p>
 <details class="tmore"><summary>How we protect your data, and what we can't promise</summary>
 <p><b>What we do:</b></p>
 <ul><li>You sign in with a one-time email code. There are no passwords to steal.</li>
