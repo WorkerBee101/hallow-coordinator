@@ -210,9 +210,9 @@ async function changeLog(){if(!isAdmin())return;let rows;
 
 // ---------- approvals ----------
 const pending=()=>D.members.filter(m=>m.role==='pending');
-function approvalsHtml(){const ps=pending();if(!isAdmin()||!ps.length)return '';
- return `<div class="card" style="border-color:var(--pump);margin-bottom:16px"><h3 style="font-size:18px">Waiting for approval (${ps.length})</h3><p class="small muted" style="margin:4px 0">Only approve people you can place in the neighborhood.</p>
- ${ps.map(m=>`<div class="conn"><span><b>${esc(m.name||'(no name yet)')}</b><br><span class="small muted">${esc(m.note||'No note')} · asked ${esc(fmtTime(m.created_at))}</span></span><button class="b sm p" data-approve="${esc(m.id)}">Approve</button><button class="b sm ghost" data-decline="${esc(m.id)}">Decline</button></div>`).join('')}</div>`;}
+function approvalsHtml(){const ps=pending().slice().sort((a,b)=>(!!a.nickname_only-!!b.nickname_only)||String(a.created_at).localeCompare(b.created_at));if(!isAdmin()||!ps.length)return '';
+ return `<div class="card" style="border-color:var(--pump);margin-bottom:16px"><h3 style="font-size:18px">Waiting for approval (${ps.length})</h3><p class="small muted" style="margin:4px 0">Only approve people you can place in the neighborhood. Nickname-only requests are listed last.</p>
+ ${ps.map(m=>`<div class="conn"><span><b>${esc(m.name||'(no name yet)')}</b><br>${m.nickname_only?' <span class="tag nick">Nickname only · no email</span>':''}<span class="small muted">${esc(m.note||'No note')} · asked ${esc(fmtTime(m.created_at))}</span></span><button class="b sm ${m.nickname_only?'':'p'}" data-approve="${esc(m.id)}">Approve</button><button class="b sm ghost" data-decline="${esc(m.id)}">Decline</button></div>`).join('')}</div>`;}
 function wireApprovals(el,after){el.querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>Store.upd('members',b.dataset.approve,{role:'neighbor'}).then(()=>{toast('Approved');after();},fail));
  el.querySelectorAll('[data-decline]').forEach(b=>b.onclick=async()=>{if(await confirmBox('Decline this request? They will need a new invite to ask again.'))Store.del('members',b.dataset.decline).then(after,fail);});}
 function navBadge(){const n=isAdmin()?pending().length:0;$('#navMe').textContent=n?`You (${n} waiting)`:'You';}

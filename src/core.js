@@ -66,7 +66,7 @@ const photoSrc=p=>p.path.startsWith('data:')?p.path:(PHOTO_URL[p.path]||'');
 
 function upsertLocal(t,row){const i=D[t].findIndex(r=>r.id===row.id);if(i<0)D[t].push(row);else D[t][i]=row;}
 function removeLocal(t,id){D[t]=D[t].filter(r=>r.id!==id);}
-const DEMO_KEY='hallow-demo-v3';
+const DEMO_KEY='hallow-demo-v4';
 function saveDemo(){if(LIVE)return;try{localStorage.setItem(DEMO_KEY,JSON.stringify({D,me:ME&&ME.id}));}catch(e){}}
 let auditN=0;function demoLog(tbl,op,o,n){D.audit.unshift({id:Date.now()*10+(auditN++%10),tbl,row_id:(n||o).id,op,old_row:o?JSON.parse(JSON.stringify(o)):null,new_row:n?JSON.parse(JSON.stringify(n)):null,by_member:ME&&ME.id,at:new Date().toISOString()});D.audit.length=Math.min(D.audit.length,300);}
 const Store={

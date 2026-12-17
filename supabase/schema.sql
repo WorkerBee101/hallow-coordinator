@@ -25,6 +25,7 @@ create table if not exists members (
   last_seen  timestamptz
 );
 alter table members add column if not exists agreed_at timestamptz;
+alter table members add column if not exists nickname_only boolean not null default false;  -- joined without an email (reviewed last)
 create table if not exists invites (
   code       text primary key,
   created_by uuid references members(id) on delete set null,
@@ -212,7 +213,7 @@ begin
   if not found then raise exception 'That invite code is not valid'; end if;
   if inv.expires_at is not null and inv.expires_at < now() then raise exception 'That invite has expired'; end if;
   if inv.max_uses is not null and inv.uses >= inv.max_uses then raise exception 'That invite has been used up'; end if;
-  insert into members (id, role) values (auth.uid(), 'pending');
+  insert into members (id, role, nickname_only) values (auth.uid(), 'pending', is_anon());
   update invites set uses = uses + 1 where invites.code = inv.code;
   return 'pending';
 end $$;
@@ -239,6 +240,9 @@ create or replace function guard_member() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare me text := (select role from members where id = auth.uid());
 begin
+  if new.nickname_only is distinct from old.nickname_only and coalesce(current_setting('hallow.sync', true), '') <> 'on' then
+    new.nickname_only := old.nickname_only;
+  end if;
   if new.role is distinct from old.role then
     if old.role = 'owner' then raise exception 'The owner stays owner'; end if;
     if new.role = 'owner' then raise exception 'There is only one owner'; end if;
@@ -247,6 +251,13 @@ begin
     raise exception 'Only the owner can change roles';
   end if;
   return new;
+end $$;
+-- Called by the app on sign-in: marks whether this account still has no email (adding an email clears it).
+create or replace function sync_nickname_only() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform set_config('hallow.sync', 'on', true);
+  update members set nickname_only = is_anon() where id = auth.uid() and nickname_only is distinct from is_anon();
 end $$;
 drop trigger if exists guard_member on members;
 create trigger guard_member before update on members for each row execute function guard_member();
