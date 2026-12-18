@@ -85,7 +85,7 @@ function bootDemo(){let saved=null;try{saved=JSON.parse(localStorage.getItem(DEM
  if(saved&&saved.D){TABLES.forEach(t=>D[t]=saved.D[t]||[]);D.audit=saved.D.audit||[];D.channel_requests=saved.D.channel_requests||[];D.invites=saved.D.invites||[];}else seedDemo();
  ME=byId('members','me');shell();
  $('#demoTag').hidden=false;
- if(/demo\.html$/.test(location.pathname)){const b=document.createElement('div');b.className='demobar';
+ if(/\/demo(\.html)?$/.test(location.pathname)){const b=document.createElement('div');b.className='demobar';
   b.innerHTML='<span>👻 <b>Demo:</b> made-up neighbors. Nothing you do here is shared or saved online.</span><button class="b" id="dbReset">Start over</button><a class="b p" href="./">Sign in for real</a>';
   document.body.prepend(b);$('#dbReset').onclick=()=>{try{localStorage.removeItem(DEMO_KEY);}catch(e){}location.reload();};}}
 
