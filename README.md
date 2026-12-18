@@ -1,6 +1,8 @@
 # Hallow Coordinator
 
-**Live site:** https://workerbee101.github.io/hallow-coordinator/
+**Live site:** https://hallow-coordinator.pages.dev (Cloudflare Pages; also https://workerbee101.github.io/hallow-coordinator/)
+
+**Demo, no sign-up:** https://hallow-coordinator.pages.dev/demo.html shows the app with made-up neighbors. It is linked from the sign-in screen ("Just looking?"), keeps changes only in that browser, and its security policy blocks every network connection, so it can never reach the real neighborhood data.
 
 A neighborhood Halloween planning web app, built from the Contact Hub template. It runs in any browser, phone or computer, with nothing to install.
 

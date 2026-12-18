@@ -84,7 +84,10 @@ function seedDemo(){
 function bootDemo(){let saved=null;try{saved=JSON.parse(localStorage.getItem(DEMO_KEY)||'null');}catch(e){}
  if(saved&&saved.D){TABLES.forEach(t=>D[t]=saved.D[t]||[]);D.audit=saved.D.audit||[];D.channel_requests=saved.D.channel_requests||[];D.invites=saved.D.invites||[];}else seedDemo();
  ME=byId('members','me');shell();
- $('#demoTag').hidden=false;}
+ $('#demoTag').hidden=false;
+ if(/demo\.html$/.test(location.pathname)){const b=document.createElement('div');b.className='demobar';
+  b.innerHTML='<span>👻 <b>Demo:</b> made-up neighbors. Nothing you do here is shared or saved online.</span><button class="b" id="dbReset">Start over</button><a class="b p" href="./">Sign in for real</a>';
+  document.body.prepend(b);$('#dbReset').onclick=()=>{try{localStorage.removeItem(DEMO_KEY);}catch(e){}location.reload();};}}
 
 // ---------- live (Supabase) ----------
 function authBox(html,after){$('#authBox').innerHTML=`<div class="auth"><div class="brand">Hallow Coordinator</div><p class="muted" style="margin-top:0">${esc(HOOD_NAME)} · Halloween ${NEXT_YEAR}</p>${html}</div>`;$('#authBox').hidden=false;$('#app').hidden=true;after&&after();}
@@ -98,6 +101,7 @@ async function bootLive(){
  authBox(`${invite?'<p style="font-size:18px">A neighbor invited you. Enter your email and we\'ll send a sign-in link.</p>':'<p>Sign in with your email. New here? Ask a neighbor for the invite link or QR code.</p>'}
  <form id="aF"><label class="f"><span>Email</span><input id="aE" type="email" required autocomplete="email" placeholder="you@example.com"></label><button class="b p">Send sign-in link</button></form><p id="aMsg" class="muted"></p>
  <form id="cF" hidden><label class="f"><span>Or type the 6-digit code from the email</span><input id="cC" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></label><button class="b p">Sign in</button></form>
+ <a class="b tryDemo" href="demo.html">Just looking? Try the demo, no sign-up</a>
  <p class="demo-note">New neighbors are approved by an admin before they see anything. Neighbors see your name and what you share, never your email or phone. You can delete your data any time.</p>
  ${invite?`<details id="nickBox" style="margin-top:18px"><summary class="small muted" style="cursor:pointer;text-decoration:underline">No email? Join with just a nickname</summary>
   <div class="card" style="margin-top:10px"><p class="small" style="margin-top:0"><b>Before you choose this:</b> a nickname account is kept only on this phone or computer. If you clear your browser or get a new phone, it's gone and you'll need a new invite. Nickname accounts are also <b>reviewed last</b>, after neighbors who join with their email and name.</p>
