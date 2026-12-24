@@ -42,6 +42,7 @@ function drawHomes(){if(!MAP)return;homeLayer.clearLayers();MB.houses.forEach(p=
  const yes=D.homes.filter(h=>h.status==='yes').length,maybe=D.homes.filter(h=>h.status==='maybe').length;
  const last=D.seasons.filter(s=>s.year===LAST_YEAR),tot=last.reduce((s,x)=>s+(+x.tot_count||0),0),rain=last.filter(s=>s.rained).length;
  $('#mStats').innerHTML=`<div><b class="o">${yes}</b>decorating in ${NEXT_YEAR}</div><div><b>${maybe}</b>maybe</div><div><b>${D.homes.length}</b>of ${HOUSES.length} houses joined</div><div><b>${tot.toLocaleString()}</b>trick-or-treaters counted in ${LAST_YEAR}${rain?` · ${rain} saw rain`:''}</div>`;
+ drawSnow();
 }
 function flyToHome(h){if(MAP&&h.lat!=null)MAP.flyTo(homePt(h),Math.max(MAP.getZoom(),17.5),{duration:.5});}
 

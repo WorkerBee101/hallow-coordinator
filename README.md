@@ -14,6 +14,7 @@ Neighbors join from an invite link, text or QR code, then:
 - **Upload photos** of past setups.
 - **Chat** about any home's decorations, and in three planning channels: `#general-chatter`, `#lessons-learned` and `#2027-planning`. Reply in a thread under any message, @mention a neighbor (they get a notification on the bell), add emoji, and post GIFs or the built-in Halloween stickers.
 - **Sign up** for parties and jobs (grill, candy table, traffic cones, cleanup...), with slots that fill up.
+- **Play the snowman game** (⛄ Snowman): neighbors steal an inflatable snowman from each other, and whoever has it when the game ends wins. Post a photo and the snowman moves on the map, with a clock for this stay, a clock for the whole game, who had it last, a ranking and every move so far. Posts also land in `#snowman-heist`, and the ⛄ button there opens the same form.
 - **See the link chart**: who's teaming up, sharing gear, throwing a block party together, matching themes, plus links the app finds on its own (shared features, next door, who's chatting with whom). It's the Contact Hub link chart idea, pointed at houses.
 
 The map is your actual neighborhood (E Shepherd Ave, N Friant Rd, E Audubon Dr and the Clovis Trail): every street, all 361 houses and 382 addresses, drawn from Overture Maps open data. It needs no map service or API key.
@@ -59,6 +60,8 @@ Open the site and sign in with your email. **The first person to sign in becomes
 - **Channels:** everyone sees every channel. There are no private channels or direct messages. Neighbors can **Request a channel**; admins create it.
 - **Delete my data** (**You > Your privacy**) removes a neighbor's home, address, years, photos, messages, links, sign-ups and sign-in.
 
+- **Snowman game:** the owner sets the start, end and prize (**Snowman > Set up the game**). Any neighbor can post, for their own home or someone else's, and can add earlier steals; the page shows who posted and when. People fix or delete only their own posts, and after the end only the owner can change anything. Homes that share "just my area" stay a blurred circle, and a home that isn't on the app can only be shown as a circle. The link ending in `#i-have-it` opens straight to the form, for pinning in the group text.
+
 **Settings only you can turn on (about 10 minutes)**
 1. **Two-factor sign-in** on your Supabase account (Account > Security) and your GitHub account (Settings > Password and authentication). These accounts are the master keys.
 2. **Bot protection** for sign-in: Supabase > Authentication > Attack Protection > enable CAPTCHA (Cloudflare Turnstile is free). This needs one more line in the app; ask Claude to wire in your site key.
@@ -83,6 +86,7 @@ Open the site and sign in with your email. **The first person to sign in becomes
 | `src/views.js` | Homes list, home details, add/edit wizard, sign-ups, invites, You |
 | `src/chat.js` | Chat: channels, threads, emoji, GIFs and stickers, @mentions, notifications |
 | `src/graph.js` | Link chart (d3) |
+| `src/snowman.js` | Snowman game: posts, timers, ranking, map marker |
 | `src/app.js` | Navigation, sign-in, live updates, demo data |
 | `src/geo.json` | Streets, houses, addresses and boundary. Rebuild with `tools/make_geo.py` |
 | `src/build.py` | `web` builds `web/index.html`; `demo OUT.html` builds a one-file demo |
