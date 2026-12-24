@@ -1,0 +1,23 @@
+name: Keep database awake
+# Reads from Supabase every 4 hours so the free project isn't paused for inactivity.
+# GitHub turns this schedule off after 60 days without repo activity, so the lasting
+# version is the Cloudflare Worker in keep-awake/. Delete this file once that is running.
+on:
+  schedule:
+    - cron: '43 */4 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths: ['keep-awake/**', '.github/workflows/keep-awake.yml', 'web/config.js']
+permissions:
+  contents: read
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Read from the database
+        run: node --input-type=module -e "import w from './keep-awake/worker.js'; await w.scheduled()"

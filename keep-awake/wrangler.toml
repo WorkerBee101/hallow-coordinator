@@ -1,0 +1,11 @@
+name = "hallow-keep-awake"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false      # no public address; it only runs on the schedule
+preview_urls = false
+
+[triggers]
+crons = ["17 */4 * * *"]  # every 4 hours
+
+[observability]
+enabled = true
