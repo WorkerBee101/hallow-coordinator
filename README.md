@@ -70,7 +70,8 @@ Open the site and sign in with your email. **The first person to sign in becomes
 
 ## Good to know
 - Supabase's built-in email sender only sends a few sign-in emails per hour. For a whole neighborhood, add a custom SMTP sender (Authentication > SMTP settings, for example Resend or SendGrid free tiers).
-- Free Supabase projects pause after a week with no visits. Press **Restore** in the dashboard; nothing is lost.
+- Free Supabase projects can pause after a week with too little database activity. `keep-awake/` reads from the database every 4 hours to prevent that. If it pauses anyway, press **Resume project** in the Supabase dashboard within a year; nothing is lost. Only the Pro plan guarantees no pausing.
+- To run `keep-awake/` on Cloudflare (free): **Workers & Pages > Create > Import a repository**, pick this repo, name it `hallow-keep-awake`, set the root directory to `keep-awake`, leave the build command empty, and deploy. The GitHub Actions copy (`.github/workflows/keep-awake.yml`) works without setup, but GitHub turns it off after 60 days without repo activity.
 - Sign-in by text message instead of email is possible (Supabase Phone auth with Twilio) but costs a little per text.
 - The **Street tiles** button on the hosted map lays OpenStreetMap's map under the drawing.
 
@@ -86,6 +87,7 @@ Open the site and sign in with your email. **The first person to sign in becomes
 | `src/app.js` | Navigation, sign-in, live updates, demo data |
 | `src/geo.json` | Streets, houses, addresses and boundary. Rebuild with `tools/make_geo.py` |
 | `src/build.py` | `web` builds `web/index.html`; `demo OUT.html` builds a one-file demo |
+| `keep-awake/` | Scheduled database check-in so the free Supabase project isn't paused |
 | `supabase/schema.sql` | Database, access rules, photo bucket |
 
 Map data: Overture Maps Foundation, release 2026-11-18, including OpenStreetMap data (ODbL).
