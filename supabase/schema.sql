@@ -519,10 +519,11 @@ drop policy if exists d on snowman_takes; create policy d on snowman_takes for d
   and exists (select 1 from snowman_games g where g.id = game_id and now() < g.ends_at)));
 
 -- ---------- the group text ----------
--- A small helper on the organizer's Mac (mac-helper/) reads one group thread and sends only its snowman photos here.
+-- A small Chrome helper on the organizer's computer (text-helper/) reads one group thread in Google Messages for web and
+-- sends only its snowman photos here.
 -- The helper signs in as its own account that is NOT a neighbor: it can add snowman posts and nothing else, and can't read
 -- anything. The organizer connects it with a one-time code and can disconnect it any time.
--- Full phone numbers are never stored: a sender is kept as a fingerprint plus a label like "Number ending 1234".
+-- Full phone numbers are never stored: a sender is kept as a fingerprint plus a label like "Number ending 1234", or the name shown in the thread.
 alter table snowman_takes add column if not exists via text check (via in ('text'));
 create table if not exists text_helper (
   id           int primary key default 1 check (id = 1),    -- one helper at a time
@@ -562,9 +563,11 @@ language sql stable security definer set search_path = public as
 $$ select exists (select 1 from text_helper where user_id = auth.uid()) $$;
 create or replace function text_fingerprint(t text) returns text language sql immutable as
 $$ select encode(sha256(convert_to('hallow-text:' || t, 'UTF8')), 'hex') $$;
--- The same number written two ways should match: keep the last 10 digits, or a lower-case email.
+-- The same number written two ways should match: keep the last 10 digits. Anything else (an email, or the name Google
+-- Messages shows for a saved contact) is kept as it is, in lower case.
 create or replace function text_address(t text) returns text language sql immutable as
-$$ select case when t like '%@%' then lower(trim(t)) else right(regexp_replace(coalesce(t, ''), '\D', '', 'g'), 10) end $$;
+$$ select case when t ~ '^[0-9+() .-]+$' and length(regexp_replace(t, '\D', '', 'g')) >= 10
+     then right(regexp_replace(t, '\D', '', 'g'), 10) else lower(trim(t)) end $$;
 
 -- Organizer: get a one-time code to type into the helper. Good for 15 minutes.
 create or replace function text_connect_code() returns text
@@ -627,7 +630,7 @@ do $$ begin
   revoke execute on function text_make_take(text_posts, uuid, text) from anon, authenticated;
 exception when undefined_object then null; end $$;
 
--- Helper: hand over one snowman photo. sender is a phone number or email, or 'me' for the organizer's own texts.
+-- Helper: hand over one snowman photo. sender is a phone number, email or the name shown in the thread, or 'me' for the organizer's own texts.
 create or replace function text_in(guid text, sender text, body text, sent_at timestamptz, path text) returns text
 language plpgsql security definer set search_path = public as $$
 declare p text_posts; s text_senders; a text; h uuid; n text; found_homes uuid[];
@@ -639,7 +642,7 @@ begin
   a := case when sender = 'me' then 'me' else text_address(sender) end;
   insert into text_posts (guid, sender_key, sender_label, body, sent_at, path)
   values (text_fingerprint(text_in.guid), text_fingerprint(a),
-    case when a = 'me' then 'You' when a like '%@%' then left(a, 2) || '…@' || split_part(a, '@', 2) else 'Number ending ' || right(a, 4) end,
+    case when a = 'me' then 'You' when a like '%@%' then left(a, 2) || '…@' || split_part(a, '@', 2) when a ~ '^\d{10}$' then 'Number ending ' || right(a, 4) else left(trim(sender), 40) end,
     left(trim(coalesce(body, '')), 200), least(sent_at, now()), path)
   on conflict do nothing returning * into p;
   if p.id is null then return 'duplicate'; end if;
@@ -651,7 +654,7 @@ begin
     -- a neighbor who gave this number, or signs in with this email. Two matches means asking the organizer.
     select array_agg(distinct o.id) into found_homes from homes o join members m on m.id = o.member_id and m.role <> 'pending'
       left join member_contacts c on c.member_id = m.id left join auth.users u on u.id = m.id and u.email_confirmed_at is not null
-      where (a like '%@%' and lower(u.email) = a) or (length(a) = 10 and text_address(c.phone) = a);
+      where (a like '%@%' and lower(u.email) = a) or (a ~ '^\d{10}$' and text_address(c.phone) = a);
     if cardinality(found_homes) = 1 then h := found_homes[1]; end if;
   end if;
   if (h is null and n is null) or p.sent_at < (select paired_at from text_helper) then return 'waiting'; end if;

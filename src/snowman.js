@@ -139,7 +139,7 @@ function gameForm(g){if(!isMod())return;const y=new Date().getFullYear();
    (g?Store.upd('snowman_games',g.id,row):Store.ins('snowman_games',{...row,created_by:ME.id})).then(()=>{closeSheet();go('snowman');toast('Saved');},fail);};});}
 
 // ---------- the group text (organizer only) ----------
-// A helper on the organizer's Mac (mac-helper/) sends in snowman photos from one group thread. Known numbers post by themselves;
+// A Chrome helper on the organizer's computer (text-helper/) sends in snowman photos from one group thread. Known senders post by themselves;
 // anything else waits here until the organizer says whose house it is.
 let TEXT_READY=false,TEXT_STATUS=null;
 const HELPER_LIVE=()=>TEXT_STATUS&&TEXT_STATUS.connected&&TEXT_STATUS.last_seen&&Date.now()-new Date(TEXT_STATUS.last_seen)<5*6e4;
@@ -151,18 +151,18 @@ setInterval(()=>{if(LIVE&&TEXT_READY&&VIEW==='snowman'&&!document.hidden)loadTex
 async function textDo(fn,args){const {data,error}=await SB.rpc(fn,args);if(error)throw error;return data;}
 function textCard(){if(!isMod()||!TEXT_READY)return '';
  const wait=D.text_posts.filter(p=>p.status==='waiting').sort((a,b)=>new Date(a.sent_at)-new Date(b.sent_at)),on=TEXT_STATUS&&TEXT_STATUS.connected;
- const state=!on?'Not connected. A small helper on your Mac can post snowman photos from the group text for you.'
+ const state=!on?'Not connected. A small Chrome helper can post snowman photos from the group text for you.'
   :HELPER_LIVE()?'Connected. Texts with a photo and the word “snowman” post by themselves.'
-  :`Your Mac hasn't checked in${TEXT_STATUS.last_seen?' since '+esc(snowDate(TEXT_STATUS.last_seen)):' yet'}. Texts will catch up when it's awake and the helper is open.`;
+  :`The helper hasn't checked in${TEXT_STATUS.last_seen?' since '+esc(snowDate(TEXT_STATUS.last_seen)):' yet'}. Texts catch up once your computer is awake and the Google Messages tab is open.`;
  return `<section class="card textcard"><div class="toolbar" style="margin:0"><div style="flex:1 1 260px"><h3>Group text</h3><p class="muted" style="margin:4px 0 0">${state}</p></div>
- ${D.text_senders.length?'<button class="b sm ghost" data-sn="senders">Saved numbers</button>':''}<button class="b sm${on?' ghost':''}" data-sn="connect">${on?'Connection':'Connect'}</button></div>
+ ${D.text_senders.length?'<button class="b sm ghost" data-sn="senders">Saved senders</button>':''}<button class="b sm${on?' ghost':''}" data-sn="connect">${on?'Connection':'Connect'}</button></div>
  ${wait.length?`<h4>${wait.length} waiting for you</h4>`+wait.map(p=>{const im=snowPic(p);return `<div class="move">${im?`<img class="th" src="${esc(im)}" alt="Photo from the group text">`:'<div class="th">⛄</div>'}<div><b>${esc(p.sender_label)}</b><div class="small muted">${esc(snowDate(p.sent_at))}</div>${p.body?`<div class="small">${esc(plainPreview(p.body))}</div>`:''}</div><div class="mv"><button class="b sm" data-sn="whose" data-id="${esc(p.id)}">Whose is it?</button></div></div>`;}).join(''):''}</section>`;}
 function textWhose(p){const homes=[...D.homes].sort((a,b)=>a.name.localeCompare(b.name)),im=snowPic(p),known=D.text_senders.find(s=>s.key===p.sender_key);
  sheet('Who sent this?',`${im?`<img src="${esc(im)}" alt="Photo from the group text" style="width:100%;max-height:320px;object-fit:contain;border-radius:12px;background:var(--bg)">`:''}
  <p><b>${esc(p.sender_label)}</b> <span class="muted">${esc(snowDate(p.sent_at))}</span>${p.body?`<br>“${esc(plainPreview(p.body))}”`:''}</p>
  <label class="f"><span>Who has the snowman</span><select id="txW"><option value="">Pick a home</option>${homes.map(h=>`<option value="${esc(h.id)}">${esc(h.name)}</option>`).join('')}<option value="other">Someone not on the map yet</option></select></label>
  <label class="f" id="txO" hidden><span>Name to show (a nickname is fine)</span><input id="txN" maxlength="60"></label>
- <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="txR" checked style="width:22px;height:22px;accent-color:var(--pump)"> Post this number's next snowman photos by themselves</label>
+ <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="txR" checked style="width:22px;height:22px;accent-color:var(--pump)"> Post this person's next snowman photos by themselves</label>
  <div class="navrow"><button class="b p" id="txGo">Post it</button><button class="b ghost" id="txNo">Not a steal, skip it</button></div>`,()=>{
   const w=$('#txW'),done=m=>{D.text_posts=D.text_posts.filter(x=>x.id!==p.id);closeSheet();renderSnow();toast(m);if(LIVE)loadText().catch(()=>{});};
   if(known){w.value=known.home_id||'other';$('#txN').value=known.holder_name||'';}
@@ -171,12 +171,12 @@ function textWhose(p){const homes=[...D.homes].sort((a,b)=>a.name.localeCompare(
    e.target.disabled=true;try{await textDo('text_approve',{post:p.id,home:other?null:w.value,holder:other?name:null,remember:$('#txR').checked});done('Posted with the time it was texted');}catch(x){fail(x);e.target.disabled=false;}};
   $('#txNo').onclick=async e=>{e.target.disabled=true;try{await textDo('text_skip',{post:p.id});dropPhoto(p.path);done('Skipped');}catch(x){fail(x);e.target.disabled=false;}};});}
 async function textConnect(){const on=TEXT_STATUS&&TEXT_STATUS.connected;
- modal(`<h2 style="font-size:26px;margin-bottom:8px">Connect the group text</h2><p>In the helper on your Mac, choose <b>⛄ &gt; Connect to the app</b> and type this code. It works once, for 15 minutes.</p><p id="txC" style="font-size:30px;font-weight:700;letter-spacing:2px;text-align:center;font-variant-numeric:tabular-nums">…</p>
+ modal(`<h2 style="font-size:26px;margin-bottom:8px">Connect the group text</h2><p>In Chrome, click the ⛄ helper and type this code. It works once, for 15 minutes.</p><p id="txC" style="font-size:30px;font-weight:700;letter-spacing:2px;text-align:center;font-variant-numeric:tabular-nums">…</p>
  <p class="small muted">The helper only sends photos from the one thread you pick, and only with the word “snowman”. Let the group know before you turn it on.${on?' A new code replaces the helper that is connected now.':''}</p>
  <div class="navrow">${on?'<button class="b ghost" id="txOff">Disconnect</button>':'<span></span>'}<button class="b" data-x>Close</button></div>`,el=>{el.querySelector('[data-x]').onclick=()=>{closeModal();loadText().catch(()=>{});};
   if(on)$('#txOff').onclick=()=>textDo('text_disconnect').then(()=>{closeModal();loadText();toast('Disconnected');},fail);});
  try{const c=await textDo('text_connect_code');if($('#txC'))$('#txC').textContent=c;}catch(e){closeModal();fail(e);}}
-function textSenders(){modal(`<h2 style="font-size:26px;margin-bottom:8px">Saved numbers</h2><p class="muted" style="margin-top:0">Snowman photos from these numbers post by themselves.</p>${D.text_senders.map(s=>`<div class="navrow"><span><b>${esc((s.home_id&&(byId('homes',s.home_id)||{}).name)||s.holder_name||'A neighbor')}</b><br><span class="small muted">${esc(s.label)}</span></span><button class="b sm" data-forget="${esc(s.key)}">Forget</button></div>`).join('')}<div class="navrow"><span></span><button class="b" data-x>Close</button></div>`,el=>{
+function textSenders(){modal(`<h2 style="font-size:26px;margin-bottom:8px">Saved senders</h2><p class="muted" style="margin-top:0">Snowman photos from these people post by themselves.</p>${D.text_senders.map(s=>`<div class="navrow"><span><b>${esc((s.home_id&&(byId('homes',s.home_id)||{}).name)||s.holder_name||'A neighbor')}</b><br><span class="small muted">${esc(s.label)}</span></span><button class="b sm" data-forget="${esc(s.key)}">Forget</button></div>`).join('')}<div class="navrow"><span></span><button class="b" data-x>Close</button></div>`,el=>{
  el.querySelector('[data-x]').onclick=closeModal;el.querySelectorAll('[data-forget]').forEach(b=>b.onclick=async()=>{const {error}=await SB.from('text_senders').delete().eq('key',b.dataset.forget);if(error){fail(error);return;}await loadText();if(D.text_senders.length)textSenders();else closeModal();});});}
 
 // ---------- in chat: a take shows as a card with its photo ----------

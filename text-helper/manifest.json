@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Snowman Helper",
+  "version": "1.0",
+  "description": "Posts snowman photos from one Google Messages group thread to the neighborhood app.",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["https://messages.google.com/*", "https://aldhkpgkqprwfowepyhy.supabase.co/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{ "matches": ["https://messages.google.com/web/*"], "js": ["pick.js", "page.js", "content.js"], "run_at": "document_idle" }],
+  "action": { "default_title": "Snowman Helper", "default_popup": "popup.html" }
+}
