@@ -260,6 +260,7 @@ function termsHtml(){const org=esc(ownerName()),hood=esc(HOOD_NAME);return `
 <li>Your exact street number is visible only to you and the admins. You can share just a general area instead.</li>
 <li>Photos are stored privately and shown only through short-lived links.</li>
 <li>Phone numbers and emails in chat are hidden until tapped. Curse words are masked automatically.</li>
+<li>If the organizer connects the neighborhood group text to the snowman game, only messages with a photo and the word "snowman" are copied here, to show who has it. The rest of the thread is never sent, and full phone numbers aren't saved.</li>
 <li>All data travels encrypted. Changes are logged so mistakes or misuse can be undone.</li>
 <li>You can delete everything you've shared at any time.</li></ul>
 <p><b>What we can't promise:</b> this is a hobby project run by a volunteer neighbor, built on free and low-cost online services (Supabase for the database, GitHub for the website). It is not a company and has no security team. Data may be lost, exposed or stolen through a bug, a hack, a mistake, or a problem at one of those services, and the app may change or shut down at any time. We make <b>no guarantee or warranty</b> that your information will stay private, safe or available forever.</p>

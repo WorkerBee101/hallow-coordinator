@@ -19,7 +19,7 @@ function withMentions(html){const ns=activeMembers().map(m=>m.name).sort((a,b)=>
  for(const n of ns){const e='@'+esc(n);if(!html.includes(e))continue;html=html.split(e).join(`<span class="mention${ME&&n===ME.name?' me':''}">${e}</span>`);}return html;}
 const repliesTo=id=>D.messages.filter(m=>m.parent_id===id).sort((a,b)=>String(a.created_at).localeCompare(b.created_at));
 
-function msgHtml(m,opts={}){const nm=memberName(m.author),hh=homeOfMember(m.author),rs=opts.noReplies?[]:repliesTo(m.id),g=gifSrc(m.gif_url);
+function msgHtml(m,opts={}){const nm=m.take_id&&(byId('snowman_takes',m.take_id)||{}).via==='text'?'Group text':memberName(m.author),hh=homeOfMember(m.author),rs=opts.noReplies?[]:repliesTo(m.id),g=gifSrc(m.gif_url);
  return `<div class="msg" data-mid="${esc(m.id)}"><div class="av" style="background:${avColor(m.author)}">${esc(initials(nm))}</div><div><div class="who">${esc(nm)}${hh?`<small>${esc(hh.name)}</small>`:''}<small>${esc(fmtTime(m.created_at))}</small>
  <span class="acts">${!opts.noReplies&&!m.parent_id?`<button data-thread="${esc(m.id)}">Reply</button>`:''}${ME&&(m.author===ME.id||isMod())?`<button data-mdel="${esc(m.id)}">Delete</button>`:''}${isMod()&&m.author&&m.author!==ME.id&&byId('members',m.author)?`<button class="ban" data-mban="${esc(m.author)}">Remove user</button>`:''}</span></div>
  ${takeCard(m.take_id)||(m.body?`<div class="tx">${withMentions(bodyHtml(m.body))}</div>`:'')}${g?`<img class="gif" src="${esc(g)}" alt="GIF" loading="lazy">`:''}

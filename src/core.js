@@ -46,7 +46,7 @@ const homePt=h=>[h.lat,h.lon];
 
 // ---------- data ----------
 const TABLES=['members','homes','seasons','photos','links','channels','messages','events','signups','channel_requests','snowman_games','snowman_takes'];
-const D=Object.fromEntries(TABLES.map(t=>[t,[]]));D.audit=[];D.invites=[];
+const D=Object.fromEntries(TABLES.map(t=>[t,[]]));D.audit=[];D.invites=[];D.text_posts=[];D.text_senders=[]; // the last two are only loaded for the organizer
 const ADDR={}; // live mode: street addresses this person may see (their own; all for admins)
 let ME=null,SB=null;
 const byId=(t,id)=>D[t].find(r=>r.id===id);

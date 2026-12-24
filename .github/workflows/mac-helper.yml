@@ -1,0 +1,13 @@
+name: Mac helper
+on:
+  pull_request:
+    paths: ['mac-helper/**', '.github/workflows/mac-helper.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: mac-helper/build.sh test
+      - run: mac-helper/build.sh

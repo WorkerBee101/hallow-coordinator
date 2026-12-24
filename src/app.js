@@ -149,8 +149,9 @@ async function startLive(session,invite){if(starting||ME)return;starting=true;
  {const {data}=await SB.from('home_addresses').select('*');(data||[]).forEach(r=>ADDR[r.home_id]=r.address);}
  await signPhotos([...D.photos,...D.snowman_takes].map(p=>p.path));
  SB.channel('hallow').on('postgres_changes',{event:'*',schema:'public'},async p=>{const t=p.table;if(!D[t])return;
-  if(p.eventType==='DELETE')removeLocal(t,p.old.id);else{if(t==='photos'||t==='snowman_takes')await signPhotos([p.new.path]);upsertLocal(t,p.new);if(t==='members'&&p.new.id===ME.id)ME=p.new;}changed(t);}).subscribe();
+  if(p.eventType==='DELETE')removeLocal(t,p.old.id);else{if(t==='photos'||t==='snowman_takes'||t==='text_posts')await signPhotos([p.new.path]);upsertLocal(t,p.new);if(t==='members'&&p.new.id===ME.id)ME=p.new;}changed(t);}).subscribe();
  SB.from('members').update({last_seen:new Date().toISOString()}).eq('id',ME.id).then(()=>{});
+ if(SNOW_READY)loadText().catch(console.error);
  const viaSnowLink=SNOW_READY&&location.hash==='#'+SNOW_LINK;
  shell();
  if(!ME.name)setTimeout(()=>{meBox();toast('Add your name so neighbors know who you are');},300);

@@ -353,7 +353,10 @@ begin
   select * into g from snowman_games where id = new.game_id;
   if tg_op = 'INSERT' then new.created_at := now();
   else new.game_id := old.game_id; new.reported_by := old.reported_by; new.created_at := old.created_at; end if;
-  if now() >= g.ends_at and not is_owner() then raise exception 'The game is over'; end if;
+  if coalesce(current_setting('hallow.text', true), '') <> 'on' then   -- only the group-text functions may set 'via' or post late
+    if tg_op = 'INSERT' then new.via := null; else new.via := old.via; end if;
+  end if;
+  if now() >= g.ends_at and not is_owner() and new.via is null then raise exception 'The game is over'; end if;
   if new.taken_at > now() then raise exception 'That time has not happened yet'; end if;
   if new.taken_at < g.starts_at then raise exception 'That is before the game started'; end if;
   if new.taken_at >= g.ends_at then raise exception 'That is after the game ended'; end if;
@@ -515,20 +518,185 @@ drop policy if exists u on snowman_takes; create policy u on snowman_takes for u
 drop policy if exists d on snowman_takes; create policy d on snowman_takes for delete using (is_owner() or (is_member() and reported_by = auth.uid()
   and exists (select 1 from snowman_games g where g.id = game_id and now() < g.ends_at)));
 
+-- ---------- the group text ----------
+-- A small helper on the organizer's Mac (mac-helper/) reads one group thread and sends only its snowman photos here.
+-- The helper signs in as its own account that is NOT a neighbor: it can add snowman posts and nothing else, and can't read
+-- anything. The organizer connects it with a one-time code and can disconnect it any time.
+-- Full phone numbers are never stored: a sender is kept as a fingerprint plus a label like "Number ending 1234".
+alter table snowman_takes add column if not exists via text check (via in ('text'));
+create table if not exists text_helper (
+  id           int primary key default 1 check (id = 1),    -- one helper at a time
+  code_hash    text,
+  code_expires timestamptz,
+  user_id      uuid references auth.users on delete set null,
+  paired_at    timestamptz,             -- texts sent before this wait for the organizer's OK
+  last_seen    timestamptz
+);
+create table if not exists text_senders (                   -- who a number belongs to, once the organizer has said
+  key          text primary key,
+  label        text not null,
+  home_id      uuid references homes on delete cascade,
+  holder_name  text check (length(holder_name) between 1 and 60),
+  check (home_id is not null or holder_name is not null)
+);
+create table if not exists text_posts (
+  id           uuid primary key default gen_random_uuid(),
+  guid         text not null unique,    -- fingerprint of the message, so none is added twice
+  sender_key   text not null,
+  sender_label text not null,
+  body         text,
+  path         text,
+  sent_at      timestamptz not null,
+  status       text not null default 'waiting' check (status in ('waiting','posted','skipped')),
+  created_at   timestamptz not null default now()
+);
+alter table text_helper  enable row level security;         -- no rules on purpose: only the functions below touch it
+alter table text_senders enable row level security;
+alter table text_posts   enable row level security;
+drop policy if exists r on text_senders; create policy r on text_senders for select using (is_owner());
+drop policy if exists d on text_senders; create policy d on text_senders for delete using (is_owner());
+drop policy if exists r on text_posts;   create policy r on text_posts for select using (is_owner());
+
+create or replace function is_text_helper() returns boolean
+language sql stable security definer set search_path = public as
+$$ select exists (select 1 from text_helper where user_id = auth.uid()) $$;
+create or replace function text_fingerprint(t text) returns text language sql immutable as
+$$ select encode(sha256(convert_to('hallow-text:' || t, 'UTF8')), 'hex') $$;
+-- The same number written two ways should match: keep the last 10 digits, or a lower-case email.
+create or replace function text_address(t text) returns text language sql immutable as
+$$ select case when t like '%@%' then lower(trim(t)) else right(regexp_replace(coalesce(t, ''), '\D', '', 'g'), 10) end $$;
+
+-- Organizer: get a one-time code to type into the helper. Good for 15 minutes.
+create or replace function text_connect_code() returns text
+language plpgsql security definer set search_path = public as $$
+declare c text;
+begin
+  if not is_owner() then raise exception 'Only the organizer can connect the group text'; end if;
+  c := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12));
+  insert into text_helper (id, code_hash, code_expires) values (1, text_fingerprint(c), now() + interval '15 minutes')
+  on conflict (id) do update set code_hash = excluded.code_hash, code_expires = excluded.code_expires;
+  return substr(c, 1, 4) || '-' || substr(c, 5, 4) || '-' || substr(c, 9, 4);
+end $$;
+create or replace function text_disconnect() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_owner() then raise exception 'Only the organizer can do that'; end if;
+  delete from text_helper;
+end $$;
+create or replace function text_status() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_owner() then raise exception 'Only the organizer can see that'; end if;
+  return coalesce((select jsonb_build_object('connected', user_id is not null, 'last_seen', last_seen) from text_helper), '{"connected":false}'::jsonb);
+end $$;
+
+-- Helper: use the code, then check in about once a minute. Both answer with the current game's dates.
+create or replace function text_hello() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare g snowman_games;
+begin
+  if not is_text_helper() then return '{"connected":false}'::jsonb; end if;
+  update text_helper set last_seen = now();
+  select * into g from snowman_games order by starts_at desc limit 1;
+  return jsonb_build_object('connected', true, 'title', g.title,
+    'starts_at', extract(epoch from g.starts_at), 'ends_at', extract(epoch from g.ends_at));
+end $$;
+create or replace function text_connect(code text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  update text_helper h set user_id = auth.uid(), paired_at = now(), code_hash = null, code_expires = null
+    where h.code_expires > now() and h.code_hash = text_fingerprint(upper(regexp_replace(text_connect.code, '[^A-Za-z0-9]', '', 'g')));
+  if not found then raise exception 'That code is not right, or it has expired'; end if;
+  return text_hello();
+end $$;
+
+create or replace function text_make_take(p text_posts, h uuid, n text) returns void
+language plpgsql security definer set search_path = public as $$
+declare g snowman_games;
+begin
+  select * into g from snowman_games where p.sent_at >= starts_at and p.sent_at < ends_at order by starts_at desc limit 1;
+  if g.id is null then raise exception 'That text was not sent during a game'; end if;
+  perform set_config('hallow.text', 'on', true);
+  insert into snowman_takes (game_id, home_id, holder_name, taken_at, note, path, reported_by, via)
+  values (g.id, h, case when h is null then n end, p.sent_at, nullif(p.body, ''), p.path, null, 'text');
+  perform set_config('hallow.text', '', true);
+end $$;
+revoke execute on function text_make_take(text_posts, uuid, text) from public;
+do $$ begin
+  revoke execute on function text_make_take(text_posts, uuid, text) from anon, authenticated;
+exception when undefined_object then null; end $$;
+
+-- Helper: hand over one snowman photo. sender is a phone number or email, or 'me' for the organizer's own texts.
+create or replace function text_in(guid text, sender text, body text, sent_at timestamptz, path text) returns text
+language plpgsql security definer set search_path = public as $$
+declare p text_posts; s text_senders; a text; h uuid; n text; found_homes uuid[];
+begin
+  if not is_text_helper() then raise exception 'This helper is not connected'; end if;
+  if path is null or path not like auth.uid()::text || '/%' then raise exception 'Bad photo path'; end if;
+  if length(coalesce(sender, '')) < 2 then raise exception 'No sender'; end if;
+  if (select count(*) from text_posts t where t.created_at > now() - interval '1 day') >= 200 then raise exception 'Too many texts for one day'; end if;
+  a := case when sender = 'me' then 'me' else text_address(sender) end;
+  insert into text_posts (guid, sender_key, sender_label, body, sent_at, path)
+  values (text_fingerprint(text_in.guid), text_fingerprint(a),
+    case when a = 'me' then 'You' when a like '%@%' then left(a, 2) || '…@' || split_part(a, '@', 2) else 'Number ending ' || right(a, 4) end,
+    left(trim(coalesce(body, '')), 200), least(sent_at, now()), path)
+  on conflict do nothing returning * into p;
+  if p.id is null then return 'duplicate'; end if;
+
+  select * into s from text_senders where key = p.sender_key;
+  if s.key is not null then h := s.home_id; n := s.holder_name;
+  elsif a = 'me' then select o.id into h from homes o join members m on m.id = o.member_id where m.role = 'owner';
+  else
+    -- a neighbor who gave this number, or signs in with this email. Two matches means asking the organizer.
+    select array_agg(distinct o.id) into found_homes from homes o join members m on m.id = o.member_id and m.role <> 'pending'
+      left join member_contacts c on c.member_id = m.id left join auth.users u on u.id = m.id and u.email_confirmed_at is not null
+      where (a like '%@%' and lower(u.email) = a) or (length(a) = 10 and text_address(c.phone) = a);
+    if cardinality(found_homes) = 1 then h := found_homes[1]; end if;
+  end if;
+  if (h is null and n is null) or p.sent_at < (select paired_at from text_helper) then return 'waiting'; end if;
+  if not exists (select 1 from snowman_games g where p.sent_at >= g.starts_at and p.sent_at < g.ends_at) then return 'waiting'; end if;
+  perform text_make_take(p, h, n);
+  update text_posts set status = 'posted', body = null where id = p.id;
+  return 'posted';
+end $$;
+
+-- Organizer: say who a waiting text is from (and remember it), or skip it.
+create or replace function text_approve(post uuid, home uuid, holder text, remember boolean default true) returns void
+language plpgsql security definer set search_path = public as $$
+declare p text_posts;
+begin
+  if not is_owner() then raise exception 'Only the organizer can do that'; end if;
+  select * into p from text_posts where id = post and status = 'waiting' for update;
+  if p.id is null then raise exception 'That text was already handled'; end if;
+  perform text_make_take(p, home, holder);
+  update text_posts set status = 'posted', body = null where id = p.id;
+  if remember then
+    insert into text_senders (key, label, home_id, holder_name) values (p.sender_key, p.sender_label, home, case when home is null then holder end)
+    on conflict (key) do update set home_id = excluded.home_id, holder_name = excluded.holder_name;
+  end if;
+end $$;
+create or replace function text_skip(post uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_owner() then raise exception 'Only the organizer can do that'; end if;
+  update text_posts set status = 'skipped', body = null, path = null where id = post and status = 'waiting';
+end $$;
+
 -- ---------- photo storage (private bucket; the app shows photos through short-lived signed links) ----------
 insert into storage.buckets (id, name, public) values ('photos', 'photos', false) on conflict (id) do nothing;
 drop policy if exists hallow_photos_read   on storage.objects;
 drop policy if exists hallow_photos_insert on storage.objects;
 drop policy if exists hallow_photos_delete on storage.objects;
 create policy hallow_photos_read   on storage.objects for select using (bucket_id = 'photos' and is_member());
-create policy hallow_photos_insert on storage.objects for insert with check (bucket_id = 'photos' and is_member() and (storage.foldername(name))[1] = auth.uid()::text);
+create policy hallow_photos_insert on storage.objects for insert with check (bucket_id = 'photos' and (is_member() or is_text_helper()) and (storage.foldername(name))[1] = auth.uid()::text);
 create policy hallow_photos_delete on storage.objects for delete using (bucket_id = 'photos' and ((storage.foldername(name))[1] = auth.uid()::text or is_admin()));
 
 -- ---------- live updates (chat, map and sign-ups update without refreshing) ----------
 do $$
 declare t text;
 begin
-  foreach t in array array['members','homes','seasons','photos','links','messages','events','signups','channels','channel_requests','snowman_games','snowman_takes'] loop
+  foreach t in array array['members','homes','seasons','photos','links','messages','events','signups','channels','channel_requests','snowman_games','snowman_takes','text_posts'] loop
     begin
       execute format('alter publication supabase_realtime add table %I', t);
     exception when duplicate_object then null;

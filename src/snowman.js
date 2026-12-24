@@ -69,12 +69,13 @@ function renderSnow(){const el=$('#vSnow'),s=snowState();el.onclick=snowClick;
   :`<div class="nopic">⛄</div><div class="in"><div class="k">Who's got it now</div><h2>${s.early?'Not started yet':'Nobody has posted yet'}</h2><p class="muted">${s.early?`Starts ${esc(snowDate(g.starts_at))}.`:'Post a photo with the snowman to get on the board.'}</p></div>`}</div>
  <div class="snowside"><div class="card"><div class="k">${s.over?'Ended':'Time left'}</div><b class="n">${s.over?esc(snowDate(g.ends_at)):downClock(s.stop)}</b></div>
   <div class="card"><div class="k">Who had it last</div>${prev?`<b class="n">${esc(snowName(prev.takes[0]))}</b><div class="small muted">kept it ${dur(prev.to-prev.from)}, lost it ${esc(snowDate(prev.to))}</div>`:'<b class="n">Nobody yet</b>'}</div></div></div>
- <div class="snowcols"><section><h3>Longest total time</h3>${s.board.map((b,i)=>{const now=cur&&b.key===cur.key;return `<div class="rank${now?' now':''}"><div class="r">${i+1}</div><div><div class="nm"><b>${esc(snowName(b.take))}</b>${now?`<span class="pill ice">${s.over?'Winner':'Has it now'}</span>`:''}</div><div class="bar"><i style="width:${Math.max(1,b.total/top*100)}%"></i></div><div class="small muted">Had it ${b.steals===1?'once':b.steals+' times'}</div></div><div class="t">${now?upClock(s.before,cur.from,s.stop):dur(b.total)}</div></div>`;}).join('')||'<p class="muted">The ranking fills in as people post.</p>'}</section>
+ ${textCard()}<div class="snowcols"><section><h3>Longest total time</h3>${s.board.map((b,i)=>{const now=cur&&b.key===cur.key;return `<div class="rank${now?' now':''}"><div class="r">${i+1}</div><div><div class="nm"><b>${esc(snowName(b.take))}</b>${now?`<span class="pill ice">${s.over?'Winner':'Has it now'}</span>`:''}</div><div class="bar"><i style="width:${Math.max(1,b.total/top*100)}%"></i></div><div class="small muted">Had it ${b.steals===1?'once':b.steals+' times'}</div></div><div class="t">${now?upClock(s.before,cur.from,s.stop):dur(b.total)}</div></div>`;}).join('')||'<p class="muted">The ranking fills in as people post.</p>'}</section>
  <section><h3>Every move</h3>${[...s.takes].reverse().map(x=>{const im=snowPic(x),late=new Date(x.created_at)-new Date(x.taken_at)>9e5;
-  return `<div class="move">${im?`<button class="th" data-sn="pic" data-id="${esc(x.id)}" aria-label="See the photo"><img src="${esc(im)}" alt="" loading="lazy"></button>`:'<div class="th">⛄</div>'}<div><b>${esc(snowName(x))}</b><div class="small muted">${esc(snowDate(x.taken_at))} · posted by ${esc(memberName(x.reported_by))}${late?`, added ${esc(snowDate(x.created_at))}`:''}</div>${x.note?`<div class="small">${esc(plainPreview(x.note))}</div>`:''}</div>
+  return `<div class="move">${im?`<button class="th" data-sn="pic" data-id="${esc(x.id)}" aria-label="See the photo"><img src="${esc(im)}" alt="" loading="lazy"></button>`:'<div class="th">⛄</div>'}<div><b>${esc(snowName(x))}</b><div class="small muted">${esc(snowDate(x.taken_at))} · ${x.via==='text'?'from the group text':'posted by '+esc(memberName(x.reported_by))}${late?`, added ${esc(snowDate(x.created_at))}`:''}</div>${x.note?`<div class="small">${esc(plainPreview(x.note))}</div>`:''}</div>
   <div class="mv">${snowSpot(x)?`<button class="b sm ghost" data-sn="map" data-id="${esc(x.id)}">Map</button>`:''}${canEditTake(x)?`<button class="b sm ghost" data-sn="edit" data-id="${esc(x.id)}">Edit</button>`:''}</div></div>`;}).join('')||'<p class="muted">No posts yet.</p>'}</section></div></div></div>`;}
 function snowClick(e){const b=e.target.closest('[data-sn]');if(!b)return;const a=b.dataset.sn,t=b.dataset.id&&byId('snowman_takes',b.dataset.id);
  if(a==='post')takeForm();if(a==='edit'&&t)takeForm(t);if(a==='map'&&t)snowOnMap(t);if(a==='game')gameForm(snowGame());if(a==='new')gameForm(null);
+ if(a==='whose'){const p=D.text_posts.find(x=>x.id===b.dataset.id);if(p)textWhose(p);}if(a==='connect')textConnect();if(a==='senders')textSenders();
  if(a==='pic'&&t)modal(`<img src="${esc(snowPic(t))}" alt="The snowman at ${esc(snowName(t))}" style="width:100%;border-radius:12px;display:block"><div class="navrow"><b>${esc(snowName(t))}</b><button class="b" data-x>Close</button></div>`,el=>{el.querySelector('[data-x]').onclick=closeModal;});
  if(a==='link'){const url=location.origin+location.pathname+'#'+SNOW_LINK;
   (navigator.clipboard?navigator.clipboard.writeText(url):Promise.reject()).then(()=>toast('Copied. Paste it in the group text.'),()=>modal(`<p>Copy this link into the group text:</p><input readonly value="${esc(url)}" aria-label="Link"><div class="navrow"><span></span><button class="b" data-x>Close</button></div>`,el=>{el.querySelector('input').select();el.querySelector('[data-x]').onclick=closeModal;}));}}
@@ -136,6 +137,47 @@ function gameForm(g){if(!isMod())return;const y=new Date().getFullYear();
    if(!title||isNaN(a)||isNaN(b)){toast('Add a name, a start and an end');return;}if(b<=a){toast('The end has to be after the start');return;}
    const row={title,starts_at:a.toISOString(),ends_at:b.toISOString(),prize:$('#sgP').value.trim()||null};
    (g?Store.upd('snowman_games',g.id,row):Store.ins('snowman_games',{...row,created_by:ME.id})).then(()=>{closeSheet();go('snowman');toast('Saved');},fail);};});}
+
+// ---------- the group text (organizer only) ----------
+// A helper on the organizer's Mac (mac-helper/) sends in snowman photos from one group thread. Known numbers post by themselves;
+// anything else waits here until the organizer says whose house it is.
+let TEXT_READY=false,TEXT_STATUS=null;
+const HELPER_LIVE=()=>TEXT_STATUS&&TEXT_STATUS.connected&&TEXT_STATUS.last_seen&&Date.now()-new Date(TEXT_STATUS.last_seen)<5*6e4;
+async function loadText(){if(!LIVE||!isMod())return;
+ const [a,b,c]=await Promise.all([SB.from('text_posts').select('*').eq('status','waiting'),SB.from('text_senders').select('*'),SB.rpc('text_status')]);
+ TEXT_READY=!(a.error||b.error||c.error);if(!TEXT_READY)return;
+ D.text_posts=a.data;D.text_senders=b.data;TEXT_STATUS=c.data;await signPhotos(a.data.map(p=>p.path));if(VIEW==='snowman')renderSnow();}
+setInterval(()=>{if(LIVE&&TEXT_READY&&VIEW==='snowman'&&!document.hidden)loadText().catch(()=>{});},60000);
+async function textDo(fn,args){const {data,error}=await SB.rpc(fn,args);if(error)throw error;return data;}
+function textCard(){if(!isMod()||!TEXT_READY)return '';
+ const wait=D.text_posts.filter(p=>p.status==='waiting').sort((a,b)=>new Date(a.sent_at)-new Date(b.sent_at)),on=TEXT_STATUS&&TEXT_STATUS.connected;
+ const state=!on?'Not connected. A small helper on your Mac can post snowman photos from the group text for you.'
+  :HELPER_LIVE()?'Connected. Texts with a photo and the word “snowman” post by themselves.'
+  :`Your Mac hasn't checked in${TEXT_STATUS.last_seen?' since '+esc(snowDate(TEXT_STATUS.last_seen)):' yet'}. Texts will catch up when it's awake and the helper is open.`;
+ return `<section class="card textcard"><div class="toolbar" style="margin:0"><div style="flex:1 1 260px"><h3>Group text</h3><p class="muted" style="margin:4px 0 0">${state}</p></div>
+ ${D.text_senders.length?'<button class="b sm ghost" data-sn="senders">Saved numbers</button>':''}<button class="b sm${on?' ghost':''}" data-sn="connect">${on?'Connection':'Connect'}</button></div>
+ ${wait.length?`<h4>${wait.length} waiting for you</h4>`+wait.map(p=>{const im=snowPic(p);return `<div class="move">${im?`<img class="th" src="${esc(im)}" alt="Photo from the group text">`:'<div class="th">⛄</div>'}<div><b>${esc(p.sender_label)}</b><div class="small muted">${esc(snowDate(p.sent_at))}</div>${p.body?`<div class="small">${esc(plainPreview(p.body))}</div>`:''}</div><div class="mv"><button class="b sm" data-sn="whose" data-id="${esc(p.id)}">Whose is it?</button></div></div>`;}).join(''):''}</section>`;}
+function textWhose(p){const homes=[...D.homes].sort((a,b)=>a.name.localeCompare(b.name)),im=snowPic(p),known=D.text_senders.find(s=>s.key===p.sender_key);
+ sheet('Who sent this?',`${im?`<img src="${esc(im)}" alt="Photo from the group text" style="width:100%;max-height:320px;object-fit:contain;border-radius:12px;background:var(--bg)">`:''}
+ <p><b>${esc(p.sender_label)}</b> <span class="muted">${esc(snowDate(p.sent_at))}</span>${p.body?`<br>“${esc(plainPreview(p.body))}”`:''}</p>
+ <label class="f"><span>Who has the snowman</span><select id="txW"><option value="">Pick a home</option>${homes.map(h=>`<option value="${esc(h.id)}">${esc(h.name)}</option>`).join('')}<option value="other">Someone not on the map yet</option></select></label>
+ <label class="f" id="txO" hidden><span>Name to show (a nickname is fine)</span><input id="txN" maxlength="60"></label>
+ <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="txR" checked style="width:22px;height:22px;accent-color:var(--pump)"> Post this number's next snowman photos by themselves</label>
+ <div class="navrow"><button class="b p" id="txGo">Post it</button><button class="b ghost" id="txNo">Not a steal, skip it</button></div>`,()=>{
+  const w=$('#txW'),done=m=>{D.text_posts=D.text_posts.filter(x=>x.id!==p.id);closeSheet();renderSnow();toast(m);if(LIVE)loadText().catch(()=>{});};
+  if(known){w.value=known.home_id||'other';$('#txN').value=known.holder_name||'';}
+  w.onchange=()=>{$('#txO').hidden=w.value!=='other';};w.onchange();
+  $('#txGo').onclick=async e=>{const other=w.value==='other',name=$('#txN').value.trim();if(!w.value){toast('Pick a home');return;}if(other&&!name){toast('Add a name to show');return;}
+   e.target.disabled=true;try{await textDo('text_approve',{post:p.id,home:other?null:w.value,holder:other?name:null,remember:$('#txR').checked});done('Posted with the time it was texted');}catch(x){fail(x);e.target.disabled=false;}};
+  $('#txNo').onclick=async e=>{e.target.disabled=true;try{await textDo('text_skip',{post:p.id});dropPhoto(p.path);done('Skipped');}catch(x){fail(x);e.target.disabled=false;}};});}
+async function textConnect(){const on=TEXT_STATUS&&TEXT_STATUS.connected;
+ modal(`<h2 style="font-size:26px;margin-bottom:8px">Connect the group text</h2><p>In the helper on your Mac, choose <b>⛄ &gt; Connect to the app</b> and type this code. It works once, for 15 minutes.</p><p id="txC" style="font-size:30px;font-weight:700;letter-spacing:2px;text-align:center;font-variant-numeric:tabular-nums">…</p>
+ <p class="small muted">The helper only sends photos from the one thread you pick, and only with the word “snowman”. Let the group know before you turn it on.${on?' A new code replaces the helper that is connected now.':''}</p>
+ <div class="navrow">${on?'<button class="b ghost" id="txOff">Disconnect</button>':'<span></span>'}<button class="b" data-x>Close</button></div>`,el=>{el.querySelector('[data-x]').onclick=()=>{closeModal();loadText().catch(()=>{});};
+  if(on)$('#txOff').onclick=()=>textDo('text_disconnect').then(()=>{closeModal();loadText();toast('Disconnected');},fail);});
+ try{const c=await textDo('text_connect_code');if($('#txC'))$('#txC').textContent=c;}catch(e){closeModal();fail(e);}}
+function textSenders(){modal(`<h2 style="font-size:26px;margin-bottom:8px">Saved numbers</h2><p class="muted" style="margin-top:0">Snowman photos from these numbers post by themselves.</p>${D.text_senders.map(s=>`<div class="navrow"><span><b>${esc((s.home_id&&(byId('homes',s.home_id)||{}).name)||s.holder_name||'A neighbor')}</b><br><span class="small muted">${esc(s.label)}</span></span><button class="b sm" data-forget="${esc(s.key)}">Forget</button></div>`).join('')}<div class="navrow"><span></span><button class="b" data-x>Close</button></div>`,el=>{
+ el.querySelector('[data-x]').onclick=closeModal;el.querySelectorAll('[data-forget]').forEach(b=>b.onclick=async()=>{const {error}=await SB.from('text_senders').delete().eq('key',b.dataset.forget);if(error){fail(error);return;}await loadText();if(D.text_senders.length)textSenders();else closeModal();});});}
 
 // ---------- in chat: a take shows as a card with its photo ----------
 function takeCard(id){const t=byId('snowman_takes',id);if(!t)return '';const pic=snowPic(t);
