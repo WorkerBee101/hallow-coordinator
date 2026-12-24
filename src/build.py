@@ -8,7 +8,7 @@ here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
 mode = sys.argv[1]
 t = open(f'{here}/app.html').read()
 t = t.replace('/*__CSS__*/', open(f'{here}/app.css').read())
-js = '\n'.join(open(f'{here}/{f}').read() for f in ['core.js', 'map.js', 'views.js', 'graph.js', 'chat.js', 'snowman.js', 'app.js'])
+js = '\n'.join(open(f'{here}/{f}').read() for f in ['core.js', 'map.js', 'views.js', 'chat.js', 'snowman.js', 'app.js'])
 t = t.replace('/*__JS__*/', js.replace('</script', '<\\/script'))
 t = t.replace('__GEO__', open(f'{here}/geo.json').read().replace('<', '\\u003c'))
 

@@ -32,7 +32,7 @@ function renderHomes(){
 // ---------- one home ----------
 function openHome(id,tab){const h=byId('homes',id);if(!h)return;SHEET={kind:'home',id,tab:tab||SHEET?.tab||'about'};if(SHEET.id!==id)SHEET.tab='about';
  const mine=ME&&h.member_id===ME.id,T=SHEET.tab;
- const tabs=[['about','About'],['years','Past years'],['photos','Photos'],['chat','Chat'],['links','Links']];
+ const tabs=[['about','About'],['years','Past years'],['photos','Photos'],['chat','Chat']];
  let body=`<div class="tabs2">${tabs.map(([k,l])=>`<button data-t="${k}" class="${k===T?'on':''}">${l}${k==='chat'?` (${D.messages.filter(m=>m.home_id===id).length})`:''}</button>`).join('')}</div>`;
  if(T==='about'){const ph=photosOf(id)[0];
   body+=`${ph?`<div class="photos" style="grid-template-columns:1fr;margin-bottom:12px"><img src="${esc(photoSrc(ph))}" alt=""></div>`:''}
@@ -48,7 +48,6 @@ function openHome(id,tab){const h=byId('homes',id);if(!h)return;SHEET={kind:'hom
   body+=ps.length?`<div class="photos">${ps.map(p=>`<figure><img src="${esc(photoSrc(p))}" alt="${esc(p.caption||'')}"><figcaption>${p.year?p.year+' · ':''}${esc(p.caption||'')}</figcaption>${mine||isAdmin()?`<button class="b sm del" data-del="${esc(p.id)}">Delete</button>`:''}</figure>`).join('')}</div>`:`<p class="muted">No photos yet.</p>`;
   if(mine)body+=`<p><button class="b p" data-a="edit-photos">Add photos</button></p>`;}
  if(T==='chat'){body+=`<div id="hMsgs"></div><div class="compose" id="hComp" style="padding:10px 0;border:0"></div>`;}
- if(T==='links'){body+=linksPanel(id);}
  sheet(h.name,body,el=>{
   el.querySelector('.tabs2').onclick=e=>{const b=e.target.closest('[data-t]');if(b){SHEET.tab=b.dataset.t;openHome(id,b.dataset.t);}};
   el.onclick=async e=>{const a=e.target.closest('[data-a]')?.dataset.a,d=e.target.closest('[data-del]')?.dataset.del;
@@ -56,10 +55,8 @@ function openHome(id,tab){const h=byId('homes',id);if(!h)return;SHEET={kind:'hom
    if(a==='edit')editHome(h.id);if(a==='edit-years')editHome(h.id,2);if(a==='edit-photos')editHome(h.id,3);
    if(a==='rm'){if(await confirmBox(`Remove ${h.name} from the map? Their chat messages stay.`)){Store.del('homes',h.id).then(closeSheet,fail);}}
    if(d){const p=byId('photos',d);if(p&&await confirmBox('Delete this photo?'))delPhoto(p).then(()=>openHome(id,'photos'),fail);}
-   const lk=e.target.closest('[data-unlink]');if(lk){Store.del('links',lk.dataset.unlink).then(()=>openHome(id,'links'),fail);}
    const op=e.target.closest('[data-open]');if(op)openHome(op.dataset.open);};
-  if(T==='chat'){drawMsgs($('#hMsgs'),D.messages.filter(m=>m.home_id===id&&!m.parent_id),{home:true});composer($('#hComp'),{placeholder:`Say something about ${h.name}'s decorations`,where:{home_id:id}});}
-  if(T==='links')wireLinkForm(el,id,()=>openHome(id,'links'));},true);
+  if(T==='chat'){drawMsgs($('#hMsgs'),D.messages.filter(m=>m.home_id===id&&!m.parent_id),{home:true});composer($('#hComp'),{placeholder:`Say something about ${h.name}'s decorations`,where:{home_id:id}});}},true);
 }
 const narrow=()=>matchMedia('(max-width:800px)').matches;
 function confirmBox(q){return new Promise(r=>modal(`<p style="font-size:18px">${esc(q)}</p><div class="navrow"><button class="b" data-n>Cancel</button><button class="b p" data-y>Yes</button></div>`,el=>{el.querySelector('[data-n]').onclick=()=>{closeModal();r(false);};el.querySelector('[data-y]').onclick=()=>{closeModal();r(true);};}));}
@@ -136,33 +133,6 @@ function editHome(id,step){
 // Owner only: remove someone for breaking the rules, and take down their messages.
 async function removeMember(id){const nm=memberName(id);if(!(await confirmBox(`Remove ${nm} from the neighborhood and delete all their messages? Their home comes off the map. They'd need a new invite and your approval to come back.`)))return;
  try{for(const m of D.messages.filter(x=>x.author===id))await Store.del('messages',m.id);await Store.del('members',id);if(!LIVE){const h=homeOfMember(id);if(h)await Store.del('homes',h.id);}toast(nm+' removed');}catch(e){fail(e);}}
-// ---------- sign-ups ----------
-function renderEvents(){const el=$('#vEvents');
- const evs=[...D.events].sort((a,b)=>String(a.starts_at||'9').localeCompare(b.starts_at||'9'));
- el.innerHTML=`<div class="scrollv"><div class="wrap"><div class="toolbar"><div style="flex:1"><h2 style="font-size:28px">Sign-ups for ${NEXT_YEAR}</h2><p class="muted" style="margin:4px 0 0">Parties, volunteer jobs and things to bring. Tap a slot to put your name down.</p></div><button class="b p" id="evNew">New sign-up</button></div>
- <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr))">${evs.map(ev=>{const host=ev.home_id&&byId('homes',ev.home_id);
-  return `<div class="ev"><h3>${esc(ev.title)}</h3><div class="when">${esc(fmtWhen(ev.starts_at))}</div><div class="muted small">${esc(ev.place||'')}${host?` · hosted by ${esc(host.name)}`:''}</div>${ev.details?`<p style="white-space:pre-wrap">${esc(ev.details)}</p>`:''}
-  ${(ev.slots||[]).map(s=>{const su=D.signups.filter(x=>x.event_id===ev.id&&x.slot===s.label),mine=ME&&su.find(x=>x.member_id===ME.id),full=s.need&&su.length>=s.need;
-   return `<div class="slot"><div><b>${esc(s.label)}</b> <span class="muted small">${su.length}${s.need?' of '+s.need:''}</span><div class="who">${su.map(x=>esc(memberName(x.member_id))).join(', ')||'Nobody yet'}</div><div class="bar" style="max-width:220px"><i style="width:${s.need?Math.min(100,su.length/s.need*100):su.length?100:0}%"></i></div></div>
-   ${mine?`<button class="b sm" data-leave="${esc(mine.id)}">Leave</button>`:`<button class="b sm ${full?'':'p'}" data-join="${esc(ev.id)}" data-slot="${esc(s.label)}" ${full?'disabled':''}>${full?'Full':'Sign up'}</button>`}</div>`;}).join('')}
-  ${ME&&(ev.created_by===ME.id||isAdmin())?`<p style="margin:10px 0 0"><button class="b sm ghost" data-evdel="${esc(ev.id)}">Delete sign-up</button></p>`:''}</div>`;}).join('')||'<p class="muted">No sign-ups yet.</p>'}</div></div></div>`;
- el.onclick=async e=>{const j=e.target.closest('[data-join]'),l=e.target.closest('[data-leave]'),d=e.target.closest('[data-evdel]');
-  if(e.target.id==='evNew')newEvent();
-  if(j&&needMe())Store.ins('signups',{event_id:j.dataset.join,slot:j.dataset.slot,member_id:ME.id}).catch(fail);
-  if(l)Store.del('signups',l.dataset.leave).catch(fail);
-  if(d&&await confirmBox('Delete this sign-up and everyone on it?'))Store.del('events',d.dataset.evdel).catch(fail);};
-}
-function newEvent(){if(!needMe())return;const mh=myHome();
- sheet('New sign-up',`<label class="f"><span>What is it?</span><input id="nT" placeholder="Block party on E Lester Ave" maxlength="100"></label>
- <label class="f"><span>When</span><input id="nW" type="datetime-local" value="${NEXT_YEAR}-10-31T17:00"></label>
- <label class="f"><span>Where</span><input id="nP" placeholder="Corner of Lester and Colfax" maxlength="120"></label>
- ${mh?`<label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="nH" style="width:20px;height:20px;accent-color:var(--pump)"> Hosted at ${esc(mh.name)}</label>`:''}
- <label class="f"><span>Details</span><textarea id="nD"></textarea></label>
- <label class="f"><span>Slots, one per line. Add "x3" for how many people you need</span><textarea id="nS">Grill x2\nCandy table x4\nTraffic cones and safety x3\nCleanup x4</textarea></label>
- <button class="b p" id="nGo">Post sign-up</button>`,()=>{$('#nGo').onclick=()=>{const t=$('#nT').value.trim();if(!t){toast('Give it a name');return;}
-  const slots=$('#nS').value.split('\n').map(s=>s.trim()).filter(Boolean).map(s=>{const m=s.match(/^(.*?)\s*[x×]\s*(\d+)$/i);return m?{label:m[1].trim(),need:+m[2]}:{label:s,need:null};});
-  Store.ins('events',{title:t,starts_at:$('#nW').value?new Date($('#nW').value).toISOString():null,place:$('#nP').value.trim(),details:$('#nD').value.trim(),slots,home_id:$('#nH')?.checked?mh.id:null,created_by:ME.id}).then(()=>{closeSheet();go('events');},fail);};});}
-
 // ---------- invites ----------
 const INV_DAYS=[[7,'1 week'],[30,'1 month'],[90,'3 months'],[null,'No end date']],INV_USES=[[1,'1 person'],[10,'10 people'],[50,'50 people'],[null,'No limit']];
 async function myInvites(){if(!LIVE)return D.invites.filter(v=>v.active);const {data}=await SB.from('invites').select('*').eq('active',true).order('created_at',{ascending:false});return data||[];}
@@ -313,7 +283,7 @@ function flyer(link){let svg='';try{const q=qrcode(0,'Q');q.addData(link);q.make
  const el=$('#flyer');el.hidden=false;el.innerHTML=`<div class="fly-bar">${LIVE?'<button class="b p" id="fPrint">Print</button>':''}<button class="b" id="fClose">Close</button><span class="small" style="color:#fff">Tap any text to change it. Take a screenshot to save it${LIVE?', or print it':''}.</span></div>
  <div class="fly" id="flyCard"><div class="fly-top"><div class="k">${esc(HOOD_NAME)} · Halloween ${NEXT_YEAR}</div><h1>Hey, neighbor!</h1><div class="sub" contenteditable="true">Let's make Halloween on our street unforgettable.</div>${art}</div>
  <div class="fly-body"><div><p contenteditable="true">${esc(FLYER_TEXT())}</p>
- <ul><li>See who's decorating on a map of our street</li><li>Plan parties, block events and sign-ups</li><li>Share photos, ideas and lessons from last year</li><li>Share your exact house, or just your general area</li></ul></div>
+ <ul><li>See who's decorating on a map of our street</li><li>Plan parties and block events together</li><li>Share photos, ideas and lessons from last year</li><li>Share your exact house, or just your general area</li></ul></div>
  <div class="fly-qr"><div class="q">${svg}</div><b>Scan to join</b><small>${esc(link)}</small></div></div>
  <div class="fly-foot" contenteditable="true">Free and private. No ads, no selling. Run by neighbors, for neighbors.</div></div>`;
  $('#fClose').onclick=()=>{el.hidden=true;el.innerHTML='';};

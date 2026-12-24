@@ -143,25 +143,8 @@ label.f>span{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
 .note{display:block;width:100%;text-align:left;background:none;border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;color:var(--ink);cursor:pointer}.note.unread{border-color:var(--pump);background:#ff7a1a14}
 .compose textarea{min-height:44px;height:44px;flex:1;min-width:0}
 .back{display:none}
-/* graph */
-.gwrap{display:grid;grid-template-columns:1fr 320px;height:100%}
-#gsvg{width:100%;height:100%;display:block;background:radial-gradient(circle at 50% 40%,#1e1729,#0d0a12 70%);cursor:grab}
-.gside{border-left:1px solid var(--line);overflow:auto;padding:14px;background:var(--panel)}
-.gopts label{display:flex;align-items:center;gap:8px;min-height:36px;font-size:15px;cursor:pointer}
-.gopts i{display:inline-block;width:22px;height:4px;border-radius:2px}
-.gopts input{accent-color:var(--pump);width:18px;height:18px}
 .conn{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:15px}
-.conn i{width:12px;height:4px;border-radius:2px;flex:none}
 .conn span{flex:1}
-g.nd{cursor:pointer}
-g.nd text{fill:var(--ink);font-size:12px;paint-order:stroke;stroke:#0d0a12;stroke-width:3px;pointer-events:none}
-g.nd.f text{fill:var(--pump2);font-weight:600}
-/* events */
-.ev{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}
-.ev h3{font-size:22px}
-.ev .when{color:var(--pump2);font-weight:600;margin:4px 0}
-.slot{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
-.slot .who{font-size:14px;color:var(--mute)}
 /* modal */
 nav button.sharebtn{color:var(--pump2);font-weight:700}
 .bigacts{display:grid;gap:10px;margin:14px 0}
@@ -217,7 +200,6 @@ nav button.sharebtn{color:var(--pump2);font-weight:700}
  .chat.open .clist{display:none}.chat.open .cpane{display:flex}
  .chat.threaded{grid-template-columns:1fr}.chat.threaded .cpane,.chat.threaded .clist{display:none}.chat.threaded .tpane{display:flex;border-left:0}
  .back{display:inline-flex}
- .gwrap{grid-template-columns:1fr;grid-template-rows:1fr auto}.gside{max-height:42vh;border-left:0;border-top:1px solid var(--line)}
  .mapstats{bottom:20px;gap:12px;padding:8px 12px}.mapstats b{font-size:18px}
 }
 @media(prefers-reduced-motion:reduce){#sheet{transition:none}}

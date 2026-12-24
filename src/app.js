@@ -1,13 +1,12 @@
 // ---------- navigation ----------
-const VIEWS={map:'#vMap',homes:'#vHomes',links:'#vLinks',chat:'#vChat',events:'#vEvents',snowman:'#vSnow'};
+const VIEWS={map:'#vMap',homes:'#vHomes',chat:'#vChat',snowman:'#vSnow'};
 let VIEW='map';
 function go(v){if(!VIEWS[v]||(v==='snowman'&&!SNOW_READY))v='map';VIEW=v;$$('.view').forEach(x=>x.classList.remove('on'));$(VIEWS[v]).classList.add('on');$$('nav [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
  try{if(location.hash!=='#'+v)history.replaceState(null,'','#'+v);}catch(e){}
  if(v==='map'){if(!MAP)initMap();else{MAP.invalidateSize();drawHomes();}}
- if(v==='homes')renderHomes();if(v==='links')renderGraph();if(v==='chat')renderChat();if(v==='events')renderEvents();if(v==='snowman')renderSnow();}
+ if(v==='homes')renderHomes();if(v==='chat')renderChat();if(v==='snowman')renderSnow();}
 function rerender(d){
- if(VIEW==='map')drawHomes();if(VIEW==='homes')renderHomes();if(VIEW==='chat')renderChat();if(VIEW==='events')renderEvents();if(VIEW==='snowman')renderSnow();if(d.has('snowman_takes'))snowNews();
- if(VIEW==='links'&&[...d].some(t=>t!=='messages'||G.show.chat)){drawGraph(false);graphInfo();}
+ if(VIEW==='map')drawHomes();if(VIEW==='homes')renderHomes();if(VIEW==='chat')renderChat();if(VIEW==='snowman')renderSnow();if(d.has('snowman_takes'))snowNews();
  if(SHEET&&SHEET.kind==='home'&&$('#sheet').classList.contains('on')&&[...d].some(t=>t!=='members')){
   const typing=document.activeElement&&$('#shBody').contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if(SHEET.tab==='chat'&&d.has('messages')){const h=byId('homes',SHEET.id);if(h)drawMsgs($('#hMsgs'),D.messages.filter(m=>m.home_id===SHEET.id&&!m.parent_id),{home:true});}
@@ -59,22 +58,15 @@ function seedDemo(){
   [LAST_YEAR,LAST_YEAR-1,LAST_YEAR-2].forEach((y,k)=>{if(status==='no'&&k===0)return;if(rnd()<.25&&k>0)return;const int=pick(['light','medium','heavy','heavy']);
    D.seasons.push({id:hid+'-'+y,home_id:hid,year:y,intensity:int,rained:y===LAST_YEAR-1&&rnd()<.7,tot_count:Math.round({light:120,medium:280,heavy:520}[int]*(0.7+rnd()*.7)),features:features.filter(()=>rnd()<.8),notes:k===0?pick(['Ran out of candy at 7:40. Buy double.','Fog set off the neighbor\'s porch light sensor all night.','Biggest crowd ever, line down the sidewalk.','Quiet until 6:15, then nonstop.','']):''});});
   if(status!=='no')D.photos.push({id:hid+'-p',home_id:hid,year:LAST_YEAR,caption:'Sample picture',path:samplePic(i*37+11,250+i*5)});});
- const L2=[['h0','h5','team','Sharing the fog machines and a generator'],['h2','h9','party','Band and costume contest at the corner'],['h2','h16','party','Circus + carnival block party'],['h3','h10','gear','Projector swap'],['h3','h19','theme','Space and drive-in movie night'],
-  ['h17','h11','team','Fire truck stop then candy station'],['h12','h5','inspired','Walk-through ideas'],['h4','h7','team','Little-kid friendly corner'],['h1','h14','theme','Lanterns and altar lights'],['h8','h6','gear','Tombstones and fog'],['h16','h9','gear','Shared sound system']];
- L2.forEach(([a,b,type,note],i)=>D.links.push({id:'l'+i,a,b,type,note,created_by:'m0'}));
  const t0=+NOW-864e5*40;const M=[['general','m3','Anyone else still finding fake spiderweb in their hedges?'],['general','m9','We have 6 extra hay bales if anyone wants them. Free.'],['general','m1','Thank you all, the kids are still talking about it.'],
   ['lessons','m0','Lesson 1: buy twice the candy. We were out at 7:40.'],['lessons','m17','The fire truck came at 6:30. Next year, cones out at 6:00 so there is room to park it.'],['lessons','m12','Our walk-through line blocked the sidewalk. Going to run it down the side yard instead.'],['lessons','m7','Rain plan: two pop-up canopies over the candy table saved us.'],
-  ['next-year','m2',`Who wants to do a real block party on E Lester for ${NEXT_YEAR}? Band at the corner, food truck, costume contest.`],['next-year','m16','In. We can host the circus side and share the sound system with the Sullivans.'],['next-year','m4','Can we make a printable map for families, marking the little-kid friendly houses?'],['next-year','m0','Started a sign-up for the block party. Put your name down!']];
+  ['next-year','m2',`Who wants to do a real block party on E Lester for ${NEXT_YEAR}? Band at the corner, food truck, costume contest.`],['next-year','m16','In. We can host the circus side and share the sound system with the Sullivans.'],['next-year','m4','Can we make a printable map for families, marking the little-kid friendly houses?'],['next-year','m0','Let\'s plan the block party right here. Say what you can bring!']];
  M.forEach(([ch,a,body],i)=>D.messages.push({id:'c'+i,channel:ch,author:a,body,mentions:[],created_at:new Date(t0+i*864e5*2.3).toISOString()}));
  // a thread under the block party idea, with @mentions
  const tp=D.messages.find(m=>m.id==='c7');[['m9','@Carla could your band do two sets? We would chip in for the food truck.',['m2']],['m2','Yes! Two 30-minute sets, 6:00 and 7:30. 🎸',[]],['m17','I can ask the station to park the fire truck at the party end of the block. @You want to help me with the cones? 🚒',['me']],['m11','Costume contest judges: I nominate @Ada and @Dev 🎃',['m0','m3']],['m4','@Quinn can we borrow your sound system for the costume contest?',['m16']],['m2','',[]]]
   .forEach(([a,body,men],i)=>D.messages.push({id:'r'+i,channel:'next-year',parent_id:'c7',author:a,body,mentions:men,gif_url:body?null:'sticker:pumpkin',created_at:new Date(+new Date(tp.created_at)+36e5*(3+i*5)).toISOString()}));
  [['h12','m3','The fog tunnel was incredible. What fog juice do you use?'],['h12','m12','Thanks! Low-lying fog chiller and a cooler of ice. Happy to lend it.'],['h17','m4','My son wants to know if the fire truck is coming again 🙂'],['h17','m17','Already asked the station. Fingers crossed.'],['h3','m19','Your projector setup gave us the idea for space station. Mind if we copy the screen frame?'],['h3','m3','Go for it, I\'ll post plans in the planning channel soon.']]
   .forEach(([h,a,body],i)=>D.messages.push({id:'hm'+i,home_id:h,author:a,body,created_at:new Date(t0+864e5*(10+i*3)).toISOString()}));
- const ev=[{id:'e1',title:'Block party on E Lester Ave',starts_at:new Date(NEXT_YEAR,9,31,17).toISOString(),place:'Corner of Lester and Colfax',home_id:'h2',details:'Band at the corner, food truck, costume contest at 7.',slots:[{label:'Grill',need:2},{label:'Candy table',need:4},{label:'Traffic cones and safety',need:3},{label:'Cleanup',need:4}],created_by:'m0'},
-  {id:'e2',title:'Printable map for families',starts_at:new Date(NEXT_YEAR,9,1,18).toISOString(),place:'Online',details:'A one-page map marking decorated and little-kid friendly houses.',slots:[{label:'Design the map',need:1},{label:'Print and drop at doors',need:4}],created_by:'m4'},
-  {id:'e3',title:'Lessons-learned potluck',starts_at:new Date(NEXT_YEAR,8,12,16).toISOString(),place:'Haunted Hollow backyard',home_id:'h12',details:'Share what worked, swap gear, plan the night.',slots:[{label:'Bring a main',need:4},{label:'Bring dessert',need:3},{label:'Bring drinks',need:2}],created_by:'m12'}];
- D.events=ev;[['e1','Grill','m9'],['e1','Candy table','m11'],['e1','Candy table','m4'],['e1','Traffic cones and safety','m17'],['e1','Cleanup','m1'],['e2','Design the map','m4'],['e3','Bring a main','m0'],['e3','Bring dessert','m6']].forEach(([e,s,m],i)=>D.signups.push({id:'s'+i,event_id:e,slot:s,member_id:m}));
  seedSnow();
  // you: a new neighbor who has not added a home yet
  D.members.push({id:'me',name:'You',role:'owner'});
