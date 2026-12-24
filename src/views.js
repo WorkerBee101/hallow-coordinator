@@ -196,8 +196,8 @@ function showInvite(code){
   $('#iCopy').onclick=()=>cp(link,'Link');$('#iCopyMsg').onclick=()=>cp($('#iMsg').value,'Message');$('#iClose').onclick=closeModal;$('#iBack').onclick=inviteBox;$('#iFly').onclick=()=>{closeModal();flyer(link);};});}
 
 // ---------- change log (admins) ----------
-const OPW={INSERT:'added',UPDATE:'changed',DELETE:'deleted'},TBLW={members:'neighbor',homes:'home',home_addresses:'address',seasons:'past year',photos:'photo',links:'link',messages:'message',events:'sign-up',signups:'sign-up slot',invites:'invite'};
-function auditLabel(a){const r=a.new_row||a.old_row||{};return r.name||r.title||r.body||r.caption||(r.year?String(r.year):'')||r.slot||r.code||r.address||'';}
+const OPW={INSERT:'added',UPDATE:'changed',DELETE:'deleted'},TBLW={members:'neighbor',homes:'home',home_addresses:'address',seasons:'past year',photos:'photo',links:'link',messages:'message',events:'sign-up',signups:'sign-up slot',invites:'invite',snowman_games:'snowman game',snowman_takes:'snowman post'};
+function auditLabel(a){const r=a.new_row||a.old_row||{};return r.name||r.title||r.body||r.caption||(r.year?String(r.year):'')||r.slot||r.code||r.address||r.holder_name||r.note||'';}
 async function changeLog(){if(!isAdmin())return;let rows;
  if(LIVE){const {data,error}=await SB.from('audit').select('*').order('at',{ascending:false}).limit(200);if(error){fail(error);return;}rows=data;}else rows=D.audit;
  sheet('Change log',`<p class="muted small">Every add, change and delete, newest first. Undo puts things back the way they were. Deleted photo files can't come back, only their entries.</p>

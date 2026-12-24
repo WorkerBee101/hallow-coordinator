@@ -1,12 +1,12 @@
 // ---------- navigation ----------
-const VIEWS={map:'#vMap',homes:'#vHomes',links:'#vLinks',chat:'#vChat',events:'#vEvents'};
+const VIEWS={map:'#vMap',homes:'#vHomes',links:'#vLinks',chat:'#vChat',events:'#vEvents',snowman:'#vSnow'};
 let VIEW='map';
-function go(v){if(!VIEWS[v])v='map';VIEW=v;$$('.view').forEach(x=>x.classList.remove('on'));$(VIEWS[v]).classList.add('on');$$('nav [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+function go(v){if(!VIEWS[v]||(v==='snowman'&&!SNOW_READY))v='map';VIEW=v;$$('.view').forEach(x=>x.classList.remove('on'));$(VIEWS[v]).classList.add('on');$$('nav [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
  try{if(location.hash!=='#'+v)history.replaceState(null,'','#'+v);}catch(e){}
  if(v==='map'){if(!MAP)initMap();else{MAP.invalidateSize();drawHomes();}}
- if(v==='homes')renderHomes();if(v==='links')renderGraph();if(v==='chat')renderChat();if(v==='events')renderEvents();}
+ if(v==='homes')renderHomes();if(v==='links')renderGraph();if(v==='chat')renderChat();if(v==='events')renderEvents();if(v==='snowman')renderSnow();}
 function rerender(d){
- if(VIEW==='map')drawHomes();if(VIEW==='homes')renderHomes();if(VIEW==='chat')renderChat();if(VIEW==='events')renderEvents();
+ if(VIEW==='map')drawHomes();if(VIEW==='homes')renderHomes();if(VIEW==='chat')renderChat();if(VIEW==='events')renderEvents();if(VIEW==='snowman')renderSnow();if(d.has('snowman_takes'))snowNews();
  if(VIEW==='links'&&[...d].some(t=>t!=='messages'||G.show.chat)){drawGraph(false);graphInfo();}
  if(SHEET&&SHEET.kind==='home'&&$('#sheet').classList.contains('on')&&[...d].some(t=>t!=='members')){
   const typing=document.activeElement&&$('#shBody').contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
@@ -23,11 +23,11 @@ function shell(){
  $('#bannerGo').onclick=()=>editHome();
  addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#modal').classList.contains('on')){if(!$('#modal').dataset.locked)closeModal();}else closeSheet();}});
  $('#navRules').onclick=()=>termsBox(false);
- addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(VIEWS[v]&&v!==VIEW)go(v);});
+ addEventListener('hashchange',()=>{if(snowLinkOpened())return;const v=location.hash.slice(1);if(VIEWS[v]&&v!==VIEW)go(v);});
  $('#addrList').innerHTML=GEO.addr.map(a=>`<option value="${esc(a[0])}">`).join('');
  addEventListener('claude:export',e=>e.detail?.setRows?.('#hGrid',D.homes.map(h=>({Name:h.name,Status:STATUS[h.status]||'',Theme:h.theme||'',Features:(h.features||[]).map(k=>FL[k]).join(', '),Location:h.mode==='area'?'General area':(h.address||'')}))));
- $('#app').hidden=false;$('#authBox').hidden=true;
- go(VIEWS[location.hash.slice(1)]?location.hash.slice(1):'map');banner();navBadge();bellBadge();
+ $('#navSnow').hidden=!SNOW_READY;$('#app').hidden=false;$('#authBox').hidden=true;
+ if(!snowLinkOpened())go(VIEWS[location.hash.slice(1)]?location.hash.slice(1):'map');snowNews();banner();navBadge();bellBadge();
  if(ME&&!ME.agreed_at)termsBox(true);}
 
 // ---------- demo (no database configured) ----------
@@ -75,6 +75,7 @@ function seedDemo(){
   {id:'e2',title:'Printable map for families',starts_at:new Date(NEXT_YEAR,9,1,18).toISOString(),place:'Online',details:'A one-page map marking decorated and little-kid friendly houses.',slots:[{label:'Design the map',need:1},{label:'Print and drop at doors',need:4}],created_by:'m4'},
   {id:'e3',title:'Lessons-learned potluck',starts_at:new Date(NEXT_YEAR,8,12,16).toISOString(),place:'Haunted Hollow backyard',home_id:'h12',details:'Share what worked, swap gear, plan the night.',slots:[{label:'Bring a main',need:4},{label:'Bring dessert',need:3},{label:'Bring drinks',need:2}],created_by:'m12'}];
  D.events=ev;[['e1','Grill','m9'],['e1','Candy table','m11'],['e1','Candy table','m4'],['e1','Traffic cones and safety','m17'],['e1','Cleanup','m1'],['e2','Design the map','m4'],['e3','Bring a main','m0'],['e3','Bring dessert','m6']].forEach(([e,s,m],i)=>D.signups.push({id:'s'+i,event_id:e,slot:s,member_id:m}));
+ seedSnow();
  // you: a new neighbor who has not added a home yet
  D.members.push({id:'me',name:'You',role:'owner'});
  D.members.push({id:'mq',name:'Morgan',role:'pending',note:'New on E Loyola Ave, got the flyer',created_at:new Date(NOW-36e5*5).toISOString()});
@@ -144,14 +145,15 @@ async function startLive(session,invite){if(starting||ME)return;starting=true;
   $('#pES')&&($('#pES').onclick=async()=>{const em=$('#pE').value.trim();if(!em)return;const {error}=await SB.auth.updateUser({email:em},{emailRedirectTo:location.origin+location.pathname});$('#pM').textContent=error?'Could not add: '+error.message:'Check that inbox and tap the link to confirm.';});
   $('#pR').onclick=()=>location.reload();$('#so').onclick=()=>SB.auth.signOut();});starting=false;return;}
  ME=me;history.replaceState(null,'',location.pathname+location.hash);
- await Promise.all(TABLES.map(async t=>{let qq=SB.from(t).select('*');if(t==='messages')qq=qq.order('created_at',{ascending:false}).limit(2000);const {data,error}=await qq;if(error)console.error(t,error);D[t]=data||[];}));
+ await Promise.all(TABLES.map(async t=>{let qq=SB.from(t).select('*');if(t==='messages')qq=qq.order('created_at',{ascending:false}).limit(2000);const {data,error}=await qq;if(error){console.error(t,error);if(t.startsWith('snowman'))SNOW_READY=false;}D[t]=data||[];}));
  {const {data}=await SB.from('home_addresses').select('*');(data||[]).forEach(r=>ADDR[r.home_id]=r.address);}
- await signPhotos(D.photos.map(p=>p.path));
+ await signPhotos([...D.photos,...D.snowman_takes].map(p=>p.path));
  SB.channel('hallow').on('postgres_changes',{event:'*',schema:'public'},async p=>{const t=p.table;if(!D[t])return;
-  if(p.eventType==='DELETE')removeLocal(t,p.old.id);else{if(t==='photos')await signPhotos([p.new.path]);upsertLocal(t,p.new);if(t==='members'&&p.new.id===ME.id)ME=p.new;}changed(t);}).subscribe();
+  if(p.eventType==='DELETE')removeLocal(t,p.old.id);else{if(t==='photos'||t==='snowman_takes')await signPhotos([p.new.path]);upsertLocal(t,p.new);if(t==='members'&&p.new.id===ME.id)ME=p.new;}changed(t);}).subscribe();
  SB.from('members').update({last_seen:new Date().toISOString()}).eq('id',ME.id).then(()=>{});
+ const viaSnowLink=SNOW_READY&&location.hash==='#'+SNOW_LINK;
  shell();
  if(!ME.name)setTimeout(()=>{meBox();toast('Add your name so neighbors know who you are');},300);
- else if(!myHome())setTimeout(()=>editHome(),300);}
+ else if(!myHome()&&!viaSnowLink)setTimeout(()=>editHome(),300);}
 
 addEventListener('DOMContentLoaded',()=>{if(LIVE)bootLive().catch(e=>authBox(`<p>Something went wrong: ${esc(e.message)}</p>`));else bootDemo();});

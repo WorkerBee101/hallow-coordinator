@@ -45,7 +45,7 @@ function blurArea(p,k){const ids=nearestHouses(p,k),pts=ids.map(i=>HOUSES[i]);
 const homePt=h=>[h.lat,h.lon];
 
 // ---------- data ----------
-const TABLES=['members','homes','seasons','photos','links','channels','messages','events','signups','channel_requests'];
+const TABLES=['members','homes','seasons','photos','links','channels','messages','events','signups','channel_requests','snowman_games','snowman_takes'];
 const D=Object.fromEntries(TABLES.map(t=>[t,[]]));D.audit=[];D.invites=[];
 const ADDR={}; // live mode: street addresses this person may see (their own; all for admins)
 let ME=null,SB=null;
@@ -66,7 +66,7 @@ const photoSrc=p=>p.path.startsWith('data:')?p.path:(PHOTO_URL[p.path]||'');
 
 function upsertLocal(t,row){const i=D[t].findIndex(r=>r.id===row.id);if(i<0)D[t].push(row);else D[t][i]=row;}
 function removeLocal(t,id){D[t]=D[t].filter(r=>r.id!==id);}
-const DEMO_KEY='hallow-demo-v4';
+const DEMO_KEY='hallow-demo-v5';
 function saveDemo(){if(LIVE)return;try{localStorage.setItem(DEMO_KEY,JSON.stringify({D,me:ME&&ME.id}));}catch(e){}}
 let auditN=0;function demoLog(tbl,op,o,n){D.audit.unshift({id:Date.now()*10+(auditN++%10),tbl,row_id:(n||o).id,op,old_row:o?JSON.parse(JSON.stringify(o)):null,new_row:n?JSON.parse(JSON.stringify(n)):null,by_member:ME&&ME.id,at:new Date().toISOString()});D.audit.length=Math.min(D.audit.length,300);}
 const Store={
@@ -77,7 +77,7 @@ const Store={
   if(!LIVE){const r=byId(t,id);const o=JSON.parse(JSON.stringify(r));Object.assign(r,patch);demoLog(t,'UPDATE',o,r);saveDemo();changed(t);return r;}
   const {data,error}=await SB.from(t).update(patch).eq('id',id).select().single();if(error)throw error;upsertLocal(t,data);changed(t);return data;},
  async del(t,id){
-  if(!LIVE){const o=byId(t,id);removeLocal(t,id);if(o)demoLog(t,'DELETE',o,null);if(t==='homes'){['seasons','photos','links'].forEach(c=>{D[c]=D[c].filter(r=>r.home_id!==id&&r.a!==id&&r.b!==id);});}if(t==='messages')D.messages=D.messages.filter(r=>r.parent_id!==id);saveDemo();changed(t);return;}
+  if(!LIVE){const o=byId(t,id);removeLocal(t,id);if(o)demoLog(t,'DELETE',o,null);if(t==='homes'){['seasons','photos','links'].forEach(c=>{D[c]=D[c].filter(r=>r.home_id!==id&&r.a!==id&&r.b!==id);});D.snowman_takes.forEach(r=>{if(r.home_id===id)Object.assign(r,{home_id:null,holder_name:'A former neighbor',path:null,note:null});});}if(t==='messages')D.messages=D.messages.filter(r=>r.parent_id!==id);saveDemo();changed(t);return;}
   const {error}=await SB.from(t).delete().eq('id',id);if(error)throw error;removeLocal(t,id);if(t==='messages')D.messages=D.messages.filter(r=>r.parent_id!==id);changed(t);}
 };
 const fail=e=>{console.error(e);toast('That did not save: '+(e.message||e));};
@@ -91,11 +91,13 @@ function shrink(file,max){return new Promise((res,rej)=>{const img=new Image(),u
  img.onload=()=>{const s=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);
   c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>res({blob:b,url:c.toDataURL('image/jpeg',.82)}),'image/jpeg',.82);};
  img.onerror=()=>rej(new Error('Could not read that image'));img.src=u;});}
-async function addPhoto(file,hid,year,caption){
- if(!LIVE){const {url}=await shrink(file,900);return Store.ins('photos',{home_id:hid,year,caption,path:url});}
+// Saves a photo and returns its path. Re-saving it as a new JPEG drops hidden GPS location.
+async function uploadPhoto(file){
+ if(!LIVE)return (await shrink(file,900)).url;
  const {blob}=await shrink(file,1600);const path=`${ME.id}/${uid()}.jpg`;
  const {error}=await SB.storage.from('photos').upload(path,blob,{contentType:'image/jpeg'});if(error)throw error;
- await signPhotos([path]);return Store.ins('photos',{home_id:hid,year,caption,path});}
+ await signPhotos([path]);return path;}
+async function addPhoto(file,hid,year,caption){return Store.ins('photos',{home_id:hid,year,caption,path:await uploadPhoto(file)});}
 async function signPhotos(paths){paths=paths.filter(p=>p&&!p.startsWith('data:')&&!PHOTO_URL[p]);if(!LIVE||!paths.length)return;
  const {data}=await SB.storage.from('photos').createSignedUrls(paths,60*60*24);(data||[]).forEach(d=>{if(d.signedUrl)PHOTO_URL[d.path]=d.signedUrl;});}
 async function delPhoto(p){if(LIVE&&!p.path.startsWith('data:'))await SB.storage.from('photos').remove([p.path]);await Store.del('photos',p.id);}

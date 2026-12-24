@@ -272,6 +272,8 @@ begin
     raise exception 'Make someone else owner first (ask Claude or change it in the database), then delete your data.';
   end if;
   delete from messages where author = auth.uid();
+  perform set_config('hallow.cleanup', 'on', true);
+  update snowman_takes set path = null, note = null where reported_by = auth.uid();
   delete from links where created_by = auth.uid();
   delete from members where id = auth.uid();          -- cascades to homes, addresses, years, photos, sign-ups
   delete from auth.users where id = auth.uid();
@@ -308,6 +310,82 @@ begin new.name := mask_words(new.name); new.about := mask_words(new.about); retu
 drop trigger if exists mask_request on channel_requests;
 create trigger mask_request before insert or update on channel_requests for each row execute function mask_request();
 
+-- ---------- the snowman game ----------
+-- Neighbors steal an inflatable snowman from each other. Each post says who has it and since when, with a photo.
+-- The app works out the timers and ranking. The organizer (owner) sets up the game; anyone can post while it's on.
+create table if not exists snowman_games (
+  id         uuid primary key default gen_random_uuid(),
+  title      text not null check (length(title) between 1 and 80),
+  starts_at  timestamptz not null,
+  ends_at    timestamptz not null,       -- whoever has the snowman at this moment wins
+  prize      text check (length(prize) <= 120),
+  created_by uuid references members(id) on delete set null default auth.uid(),
+  created_at timestamptz not null default now(),
+  check (ends_at > starts_at)
+);
+create table if not exists snowman_takes (
+  id          uuid primary key default gen_random_uuid(),
+  game_id     uuid not null references snowman_games on delete cascade,
+  home_id     uuid references homes on delete set null,          -- a home on the map, or...
+  holder_name text check (length(holder_name) between 1 and 60), -- ...a name, for someone not on the map yet
+  lat         double precision,
+  lon         double precision,
+  radius_m    real,                      -- those homes are only ever a blurred circle, never an exact spot
+  taken_at    timestamptz not null default now(),
+  note        text check (length(note) <= 200),
+  path        text,                      -- file in the private 'photos' storage bucket
+  reported_by uuid references members(id) on delete set null default auth.uid(),
+  created_at  timestamptz not null default now(),
+  constraint takes_holder check (home_id is not null or holder_name is not null),
+  constraint takes_blurred check (lat is null or (lon is not null and coalesce(radius_m, 0) >= 10))
+);
+create index if not exists takes_game on snowman_takes (game_id, taken_at);
+alter table messages add column if not exists take_id uuid references snowman_takes on delete cascade;
+insert into channels (id, name, about, sort) values ('snowman', 'snowman-heist', 'Steals, sightings and trash talk', 4)
+on conflict (id) do nothing;
+
+create or replace function check_take() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare g snowman_games;
+begin
+  -- clean-up done by the database itself (a home or neighbor being removed) is always allowed
+  if pg_trigger_depth() > 1 or coalesce(current_setting('hallow.cleanup', true), '') = 'on' then return new; end if;
+  select * into g from snowman_games where id = new.game_id;
+  if tg_op = 'INSERT' then new.created_at := now();
+  else new.game_id := old.game_id; new.reported_by := old.reported_by; new.created_at := old.created_at; end if;
+  if now() >= g.ends_at and not is_owner() then raise exception 'The game is over'; end if;
+  if new.taken_at > now() then raise exception 'That time has not happened yet'; end if;
+  if new.taken_at < g.starts_at then raise exception 'That is before the game started'; end if;
+  if new.taken_at >= g.ends_at then raise exception 'That is after the game ended'; end if;
+  if new.home_id is not null then new.holder_name := null; new.lat := null; new.lon := null; new.radius_m := null; end if;
+  new.note := mask_words(new.note); new.holder_name := mask_words(new.holder_name);
+  return new;
+end $$;
+drop trigger if exists check_take on snowman_takes;
+create trigger check_take before insert or update on snowman_takes for each row execute function check_take();
+-- Every post also shows up in the snowman chat channel, where neighbors can reply.
+create or replace function announce_take() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from channels where id = 'snowman') then
+    insert into messages (channel, author, body, take_id) values ('snowman', new.reported_by, '⛄ Snowman update', new.id);
+  end if;
+  return null;
+end $$;
+drop trigger if exists announce_take on snowman_takes;
+create trigger announce_take after insert on snowman_takes for each row execute function announce_take();
+-- When a home is removed, its snowman time stays in the ranking without its name, photo or place.
+create or replace function forget_home_takes() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  -- (when the whole neighbor is being removed, their own posts must stop pointing at them in the same step)
+  update snowman_takes t set home_id = null, holder_name = 'A former neighbor', path = null, note = null,
+    reported_by = (select m.id from members m where m.id = t.reported_by) where t.home_id = old.id;
+  return old;
+end $$;
+drop trigger if exists forget_home_takes on homes;
+create trigger forget_home_takes before delete on homes for each row execute function forget_home_takes();
+
 -- ---------- change log ----------
 create table if not exists audit (
   id        bigserial primary key,
@@ -335,7 +413,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['members','homes','home_addresses','seasons','photos','links','messages','events','signups','invites','channels','channel_requests'] loop
+  foreach t in array array['members','homes','home_addresses','seasons','photos','links','messages','events','signups','invites','channels','channel_requests','snowman_games','snowman_takes'] loop
     execute format('drop trigger if exists log_change on %I', t);
     execute format('create trigger log_change after insert or update or delete on %I for each row execute function log_change()', t);
   end loop;
@@ -375,6 +453,8 @@ alter table channel_requests enable row level security;
 alter table messages enable row level security;
 alter table events   enable row level security;
 alter table signups  enable row level security;
+alter table snowman_games enable row level security;
+alter table snowman_takes enable row level security;
 
 drop policy if exists r on members;  create policy r on members for select using (is_member() or id = auth.uid());
 drop policy if exists u on members;  create policy u on members for update using (id = auth.uid() or is_admin()) with check (id = auth.uid() or is_admin());
@@ -426,6 +506,15 @@ drop policy if exists r on signups;  create policy r on signups for select using
 drop policy if exists i on signups;  create policy i on signups for insert with check (is_member() and member_id = auth.uid());
 drop policy if exists d on signups;  create policy d on signups for delete using (member_id = auth.uid() or is_admin());
 
+drop policy if exists r on snowman_games; create policy r on snowman_games for select using (is_member());
+drop policy if exists w on snowman_games; create policy w on snowman_games for all using (is_owner()) with check (is_owner());
+drop policy if exists r on snowman_takes; create policy r on snowman_takes for select using (is_member());
+drop policy if exists i on snowman_takes; create policy i on snowman_takes for insert with check (is_member() and reported_by = auth.uid());
+-- People fix or delete their own posts until the game ends. After that, and for anyone else's post, only the owner can.
+drop policy if exists u on snowman_takes; create policy u on snowman_takes for update using ((is_member() and reported_by = auth.uid()) or is_owner());
+drop policy if exists d on snowman_takes; create policy d on snowman_takes for delete using (is_owner() or (is_member() and reported_by = auth.uid()
+  and exists (select 1 from snowman_games g where g.id = game_id and now() < g.ends_at)));
+
 -- ---------- photo storage (private bucket; the app shows photos through short-lived signed links) ----------
 insert into storage.buckets (id, name, public) values ('photos', 'photos', false) on conflict (id) do nothing;
 drop policy if exists hallow_photos_read   on storage.objects;
@@ -439,7 +528,7 @@ create policy hallow_photos_delete on storage.objects for delete using (bucket_i
 do $$
 declare t text;
 begin
-  foreach t in array array['members','homes','seasons','photos','links','messages','events','signups','channels','channel_requests'] loop
+  foreach t in array array['members','homes','seasons','photos','links','messages','events','signups','channels','channel_requests','snowman_games','snowman_takes'] loop
     begin
       execute format('alter publication supabase_realtime add table %I', t);
     exception when duplicate_object then null;

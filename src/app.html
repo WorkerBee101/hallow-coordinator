@@ -17,7 +17,7 @@
 <header><div class="brand">Hallow Coordinator</div><div class="hood"><b id="hoodName"></b>Neighborhood Halloween</div><span class="sp"></span>
 <span class="pill" id="demoTag" hidden style="background:#2c1d14;color:var(--pump2)">Demo</span>
 <div class="count"><b><span id="cntDays"></span> days</b> <span class="lg">to Halloween <span id="cntYear"></span></span></div></header>
-<nav><button data-v="map" class="on">Map</button><button data-v="homes">Homes</button><button data-v="links">Links</button><button data-v="chat">Chat</button><button data-v="events">Sign-ups</button><span class="sp"></span><button id="navRules">Rules</button><button id="navInvite" class="sharebtn">Share</button><button id="navBell" class="bell" aria-label="Notifications">🔔<span class="cnt"></span></button><button id="navMe">You</button></nav>
+<nav><button data-v="map" class="on">Map</button><button data-v="snowman" id="navSnow">⛄ Snowman</button><button data-v="homes">Homes</button><button data-v="links">Links</button><button data-v="chat">Chat</button><button data-v="events">Sign-ups</button><span class="sp"></span><button id="navRules">Rules</button><button id="navInvite" class="sharebtn">Share</button><button id="navBell" class="bell" aria-label="Notifications">🔔<span class="cnt"></span></button><button id="navMe">You</button></nav>
 <main>
  <section class="view on" id="vMap"><div id="map"></div>
   <div class="mapbar"><div class="seg" id="mStatus"><button data-v="all" class="on">Everyone</button><button data-v="yes">Decorating</button><button data-v="maybe">Maybe</button></div><select id="mFeat" aria-label="Filter by feature"></select><button class="b sm" id="mTiles" hidden style="background:var(--panel)">Street tiles</button></div>
@@ -27,6 +27,7 @@
  <section class="view" id="vLinks"></section>
  <section class="view" id="vChat"></section>
  <section class="view" id="vEvents"></section>
+ <section class="view" id="vSnow"></section>
 </main>
 </div>
 <aside id="sheet" aria-label="Details"><div class="sh-h"><h2 id="shTitle"></h2><button class="x" id="shClose" aria-label="Close">×</button></div><div class="sh-b" id="shBody"></div></aside>

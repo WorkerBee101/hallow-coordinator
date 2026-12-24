@@ -22,11 +22,12 @@ const repliesTo=id=>D.messages.filter(m=>m.parent_id===id).sort((a,b)=>String(a.
 function msgHtml(m,opts={}){const nm=memberName(m.author),hh=homeOfMember(m.author),rs=opts.noReplies?[]:repliesTo(m.id),g=gifSrc(m.gif_url);
  return `<div class="msg" data-mid="${esc(m.id)}"><div class="av" style="background:${avColor(m.author)}">${esc(initials(nm))}</div><div><div class="who">${esc(nm)}${hh?`<small>${esc(hh.name)}</small>`:''}<small>${esc(fmtTime(m.created_at))}</small>
  <span class="acts">${!opts.noReplies&&!m.parent_id?`<button data-thread="${esc(m.id)}">Reply</button>`:''}${ME&&(m.author===ME.id||isMod())?`<button data-mdel="${esc(m.id)}">Delete</button>`:''}${isMod()&&m.author&&m.author!==ME.id&&byId('members',m.author)?`<button class="ban" data-mban="${esc(m.author)}">Remove user</button>`:''}</span></div>
- ${m.body?`<div class="tx">${withMentions(bodyHtml(m.body))}</div>`:''}${g?`<img class="gif" src="${esc(g)}" alt="GIF" loading="lazy">`:''}
+ ${takeCard(m.take_id)||(m.body?`<div class="tx">${withMentions(bodyHtml(m.body))}</div>`:'')}${g?`<img class="gif" src="${esc(g)}" alt="GIF" loading="lazy">`:''}
  ${rs.length?`<button class="rcount" data-thread="${esc(m.id)}"><span class="avs">${[...new Set(rs.map(r=>r.author))].slice(0,3).map(a=>`<i style="background:${avColor(a)}">${esc(initials(memberName(a)))}</i>`).join('')}</span>${rs.length} repl${rs.length===1?'y':'ies'}<span class="muted"> · last ${esc(fmtTime(rs[rs.length-1].created_at))}</span></button>`:''}</div></div>`;}
 function drawMsgs(el,ms,opts={}){ms=[...ms].sort((a,b)=>String(a.created_at).localeCompare(b.created_at));
  el.innerHTML=ms.length?ms.map(m=>msgHtml(m,opts)).join(''):`<p class="muted">${opts.empty||'No messages yet. Start the conversation.'}</p>`;
  el.querySelectorAll('[data-mdel]').forEach(b=>b.onclick=async()=>{if(repliesTo(b.dataset.mdel).length&&!(await confirmBox('Delete this message and its replies?')))return;Store.del('messages',b.dataset.mdel).then(()=>{if(CH.thread===b.dataset.mdel)closeThread();},fail);});
+ el.querySelectorAll('[data-snowgo]').forEach(b=>b.onclick=()=>go('snowman'));
  el.querySelectorAll('.pii').forEach(b=>b.onclick=()=>{b.textContent=b.dataset.pii;b.classList.add('shown');b.onclick=null;});
  el.querySelectorAll('[data-mban]').forEach(b=>b.onclick=()=>removeMember(b.dataset.mban));
  el.querySelectorAll('[data-thread]').forEach(b=>b.onclick=()=>{const m=byId('messages',b.dataset.thread);if(!m)return;if(opts.home){closeSheet();CH.cur='h:'+m.home_id;go('chat');}openThread(m.id);});}
@@ -34,7 +35,7 @@ function drawMsgs(el,ms,opts={}){ms=[...ms].sort((a,b)=>String(a.created_at).loc
 // ---------- composer: text, emoji, GIFs, @mentions, / commands ----------
 function composer(wrap,o){
  wrap.classList.add('compose');
- wrap.innerHTML=`<div class="cpop" hidden></div><div class="ctools"><button type="button" data-tool="emoji" title="Emoji" aria-label="Emoji">🙂</button><button type="button" data-tool="gif" title="GIF or sticker" aria-label="GIF">GIF</button><button type="button" data-tool="at" title="Mention someone" aria-label="Mention">@</button></div><textarea placeholder="${esc(o.placeholder||'Message')}" aria-label="Message"></textarea><button class="b p" data-send>Send</button>`;
+ wrap.innerHTML=`<div class="cpop" hidden></div><div class="ctools"><button type="button" data-tool="emoji" title="Emoji" aria-label="Emoji">🙂</button><button type="button" data-tool="gif" title="GIF or sticker" aria-label="GIF">GIF</button><button type="button" data-tool="at" title="Mention someone" aria-label="Mention">@</button>${SNOW_READY?'<button type="button" data-tool="snowman" title="I\'ve got the snowman" aria-label="Post the snowman">⛄</button>':''}</div><textarea placeholder="${esc(o.placeholder||'Message')}" aria-label="Message"></textarea><button class="b p" data-send>Send</button>`;
  const ta=wrap.querySelector('textarea'),pop=wrap.querySelector('.cpop');let picks=[];
  const close=()=>{pop.hidden=true;pop.innerHTML='';picks=[];};
  const insert=(txt,replaceLen=0)=>{const p=ta.selectionStart;ta.value=ta.value.slice(0,p-replaceLen)+txt+ta.value.slice(ta.selectionEnd);const q=p-replaceLen+txt.length;ta.setSelectionRange(q,q);ta.focus();};
@@ -46,20 +47,20 @@ function composer(wrap,o){
  function emojiGrid(q){const es=EMOJI.filter(([e,k])=>!q||k.includes(q));pop.hidden=false;
   pop.innerHTML=`<div class="cpl">Emoji${q?` matching "${esc(q)}"`:''}</div><div class="egrid">${es.map(([e,k])=>`<button type="button" data-emoji="${e}" title="${esc(k)}">${e}</button>`).join('')||'<span class="muted small">None found</span>'}</div>`;}
  function suggest(){const pre=ta.value.slice(0,ta.selectionStart);let m;
-  if((m=pre.match(/^\/(\w*)$/))){list([['emoji','Pick an emoji'],['gif','Search GIFs and stickers'],['sticker','Halloween stickers']].filter(([c])=>c.startsWith(m[1])).map(([c,d])=>({html:`<b>/${c}</b> <span class="muted">${d}</span>`,go:()=>{ta.value='';cmd(c,'');}})),'Commands');return;}
-  if((m=pre.match(/^\/(gif|emoji|sticker)\s+(.*)$/))){return;}
+  if((m=pre.match(/^\/(\w*)$/))){list([['emoji','Pick an emoji'],['gif','Search GIFs and stickers'],['sticker','Halloween stickers'],...(SNOW_READY?[['snowman','Post that you have the snowman']]:[])].filter(([c])=>c.startsWith(m[1])).map(([c,d])=>({html:`<b>/${c}</b> <span class="muted">${d}</span>`,go:()=>{ta.value='';cmd(c,'');}})),'Commands');return;}
+  if((m=pre.match(/^\/(gif|emoji|sticker|snowman)\s+(.*)$/))){return;}
   if((m=pre.match(/(^|\s)@([^\s@]*)$/))){const q=m[2].toLowerCase();list(activeMembers().filter(x=>x.id!==ME?.id&&x.name.toLowerCase().includes(q)).slice(0,8).map(x=>({html:`<i class="mini" style="background:${avColor(x.id)}">${esc(initials(x.name))}</i>${esc(x.name)}${homeOfMember(x.id)?` <span class="muted">${esc(homeOfMember(x.id).name)}</span>`:''}`,go:()=>insert('@'+x.name+' ',m[2].length+1)})),'Mention a neighbor');return;}
   if((m=pre.match(/(^|\s):([a-z]{2,})$/))){const q=m[2];list(EMOJI.filter(([e,k])=>k.split(' ').some(w=>w.startsWith(q))).slice(0,8).map(([e,k])=>({html:`<span style="font-size:20px">${e}</span> <span class="muted">:${esc(k.split(' ')[0])}</span>`,go:()=>insert(e+' ',q.length+1)})),'Emoji');return;}
   if(pop.querySelector('[data-pick]'))close();}
- function cmd(c,arg){if(c==='emoji')emojiGrid(arg);else gifPicker(arg,c==='sticker',(u)=>send({gif_url:u}));}
+ function cmd(c,arg){if(c==='snowman'){takeForm();return;}if(c==='emoji')emojiGrid(arg);else gifPicker(arg,c==='sticker',(u)=>send({gif_url:u}));}
  ta.addEventListener('input',suggest);ta.addEventListener('click',suggest);
  ta.onkeydown=e=>{if(!pop.hidden&&picks.length&&(e.key==='Enter'||e.key==='Tab')){e.preventDefault();const f=picks[0].go;close();f();return;}
   if(e.key==='Escape'&&!pop.hidden){e.preventDefault();e.stopPropagation();close();return;}
-  if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const m=ta.value.trim().match(/^\/(gif|emoji|sticker)\s*(.*)$/);if(m){ta.value='';cmd(m[1],m[2]);return;}send();}};
- wrap.querySelector('[data-send]').onclick=()=>{const m=ta.value.trim().match(/^\/(gif|emoji|sticker)\s*(.*)$/);if(m){ta.value='';cmd(m[1],m[2]);return;}send();};
+  if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const m=ta.value.trim().match(/^\/(gif|emoji|sticker|snowman)\s*(.*)$/);if(m){ta.value='';cmd(m[1],m[2]);return;}send();}};
+ wrap.querySelector('[data-send]').onclick=()=>{const m=ta.value.trim().match(/^\/(gif|emoji|sticker|snowman)\s*(.*)$/);if(m){ta.value='';cmd(m[1],m[2]);return;}send();};
  wrap.querySelector('.ctools').onclick=e=>{const t=e.target.closest('[data-tool]')?.dataset.tool;if(!t)return;
   if(t==='emoji'){if(!pop.hidden&&pop.querySelector('.egrid'))close();else emojiGrid('');}
-  if(t==='gif')cmd('gif','');if(t==='at'){insert((/\s$|^$/.test(ta.value.slice(0,ta.selectionStart))?'':' ')+'@');suggest();}};
+  if(t==='gif'||t==='snowman')cmd(t,'');if(t==='at'){insert((/\s$|^$/.test(ta.value.slice(0,ta.selectionStart))?'':' ')+'@');suggest();}};
  pop.onclick=e=>{const p=e.target.closest('[data-pick]'),em=e.target.closest('[data-emoji]');if(p){const f=picks[+p.dataset.pick].go;close();f();}if(em){insert(em.dataset.emoji);}};
  return {ta,focus:()=>ta.focus()};}
 
@@ -91,7 +92,7 @@ function renderChat(){const el=$('#vChat');
  $('#cList').innerHTML=`<h4>Planning channels</h4>${chans.map(c=>{const l=last(m=>m.channel===c.id);return `<button data-c="${esc(c.id)}" class="${CH.cur===c.id?'on':''}"><b># ${esc(chanName(c))}</b><small>${l?prev(l):esc(chanAbout(c))}</small></button>`;}).join('')}
   ${chanReqHtml()}<h4>Chat about a home's decorations</h4>${hthreads.map(({h,l})=>`<button data-c="h:${esc(h.id)}" class="${CH.cur==='h:'+h.id?'on':''}"><b>${esc(h.name)}</b><small>${prev(l)}</small></button>`).join('')||'<p class="small muted" style="padding:0 8px">Open any home and use its Chat tab.</p>'}`;
  const isH=CH.cur.startsWith('h:'),c=isH?null:byId('channels',CH.cur),h=isH?byId('homes',CH.cur.slice(2)):null;
- $('#cTitle').textContent=isH?(h?h.name:'Home'):'# '+chanName(c);$('#cAbout').textContent=isH?'Chat about their decorations':chanAbout(c);$('#cHome').hidden=!isH;
+ $('#cTitle').textContent=isH?(h?h.name:'Home'):'# '+chanName(c);$('#cAbout').textContent=isH?'Chat about their decorations':chanAbout(c);$('#cHome').hidden=!isH;$('#cComp [data-tool=snowman]')?.toggleAttribute('hidden',CH.cur!==SNOW_CHANNEL);
  const box=$('#cMsgs'),atEnd=box.scrollHeight-box.scrollTop-box.clientHeight<80||!box.dataset.cur||box.dataset.cur!==CH.cur;box.dataset.cur=CH.cur;
  drawMsgs(box,D.messages.filter(m=>!m.parent_id&&(isH?m.home_id===CH.cur.slice(2):m.channel===CH.cur)));if(atEnd)box.scrollTop=1e9;
  drawThread();}
